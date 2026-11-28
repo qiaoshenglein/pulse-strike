@@ -1,0 +1,10 @@
+{
+  "producer_thread_id": "a9720336-1f64-4135-b07e-a00ed6e47e02",
+  "documentId": "21d3f571-70e7-4e46-9a8a-1ee5a245422c",
+  "spaceId": "personal-0d2d7d5c18f2dd3f3175553c9fee6aad8f41d3f7d12e2fef752dca14528a6b0c",
+  "documentType": "ARTIFACT",
+  "syncedName": "package.json",
+  "lastSyncedHash": "f62a14311a3ee3718e1bd255e630c9d00760efb6557528cb8ca5c57469c4f962",
+  "lastSyncedAt": "2026-11-26T01:31:57.286053+00:00",
+  "projectionLastOutcome": "success"
+}

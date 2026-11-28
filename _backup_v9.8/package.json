@@ -1,0 +1,35 @@
+{
+  "name": "pulse-strike",
+  "private": true,
+  "version": "0.9.0",
+  "type": "module",
+  "description": "脉冲突击：浏览器第一人称射击游戏（Three.js + TypeScript + Vite）",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "autotest": "node tools/autotest.mjs",
+    "server:build": "vite build --config server/vite.server.config.ts",
+    "server:selftest": "vite build --config server/vite.server.config.ts && node server/dist/boot.js --selftest",
+    "server": "vite build --config server/vite.server.config.ts && node server/dist/boot.js --serve",
+    "nettest": "node tools/typecheck.mjs && vite build --config server/vite.server.config.ts && node tools/nettest.mjs",
+    "typecheck:report": "node tools/typecheck.mjs",
+    "start": "node server/dist/boot.js --serve",
+    "pack:server": "vite build && vite build --config server/vite.server.config.ts && node tools/pack.mjs",
+    "nettest:campaign": "node tools/typecheck.mjs && vite build --config server/vite.server.config.ts && node tools/nettest.mjs --campaign"
+  },
+  "dependencies": {
+    "three": "0.187.0",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.187.0",
+    "typescript": "5.9.3",
+    "vite": "8.3.8",
+    "playwright-core": "1.65.1"
+  },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  }
+}

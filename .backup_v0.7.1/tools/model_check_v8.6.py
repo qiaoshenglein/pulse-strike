@@ -1,0 +1,115 @@
+# 模型自动检查：浮空零件 / 判定球覆盖 / 枪口位置
+# 用法：python tools/model_check.py            （检查所有模型，输出报告）
+# 依赖：numpy；与 tools/model_preview.py 放在同一目录（复用其中的零件三角化函数）
+import json, os, sys, math
+import numpy as np
+sys.path.insert(0, os.path.dirname(__file__))
+from model_preview import part_tris   # noqa: E402
+
+ROOT = os.path.join(os.path.dirname(__file__), "..")
+TOL = 0.006   # 零件包围盒间距 < 6mm 视为相连
+
+# 敌人判定球（与 src/enemies/*.ts 保持一致；改了源码记得同步这里）
+HITS = {
+    "bot": [("head", [0, 1.8, 0.01], 0.25), ("torso", [0, 1.30, -0.03], 0.42), ("base", [0, 0.66, 0], 0.30),
+            ("torso", [0.5, 1.5, 0], 0.19), ("torso", [-0.5, 1.5, 0], 0.19), ("armR", [0.62, 1.15, 0.38], 0.17), ("armL", [-0.6, 1.04, 0.16], 0.15)],
+    "shield": [("head", [0, 1.8, 0.01], 0.25), ("torso", [0, 1.3, -0.03], 0.48), ("base", [0, 0.66, 0], 0.32),
+               ("torso", [0.6, 1.5, 0], 0.25), ("torso", [-0.6, 1.5, 0], 0.25), ("armR", [0.74, 1.15, 0.42], 0.19), ("armL", [-0.72, 1.08, 0.22], 0.2),
+               ("armL", [-0.76, 1.22, 0.5], 0.24), ("armL", [-0.76, 0.8, 0.5], 0.24), ("torso", [0, 1.35, -0.47], 0.2)],
+    "drone": [("body", [0, 0, 0], 0.38), ("body", [0, 0, 0.28], 0.13)],
+    "mortar": [("head", [0, 1.8, 0.01], 0.25), ("torso", [0, 1.30, -0.03], 0.42), ("base", [0, 0.66, 0], 0.30), ("torso", [0.5, 1.5, 0], 0.19), ("torso", [-0.5, 1.5, 0], 0.19),
+               ("armR", [0.62, 1.15, 0.38], 0.17), ("armL", [-0.6, 1.04, 0.16], 0.15), ("torso", [0, 1.34, -0.4], 0.25), ("torso", [0.3, 1.95, 0.12], 0.17)],
+    "phantom": [("head", [0, 1.8, 0.01], 0.25), ("torso", [0, 1.30, -0.03], 0.42), ("base", [0, 0.66, 0], 0.30), ("torso", [0.5, 1.5, 0], 0.19), ("torso", [-0.5, 1.5, 0], 0.19),
+                ("armR", [0.61, 1.04, 0.22], 0.15), ("armL", [-0.6, 1.04, 0.16], 0.15)],
+    "rocket": [("head", [0, 1.8, 0.01], 0.25), ("torso", [0, 1.30, -0.03], 0.42), ("base", [0, 0.66, 0], 0.30), ("torso", [0.5, 1.5, 0], 0.19), ("torso", [-0.5, 1.5, 0], 0.19),
+               ("armR", [0.6, 1.04, 0.16], 0.15), ("armL", [-0.6, 1.04, 0.16], 0.15), ("pod", [0.5, 1.78, 0.12], 0.19), ("pod", [0.5, 1.78, 0.5], 0.18), ("torso", [0, 1.4, -0.43], 0.25)],
+    "crawler": [("body", [0, 0.44, 0.02], 0.42), ("body", [0, 0.62, -0.06], 0.21)],
+    "medic": [("body", [0, 0, 0], 0.38), ("body", [0, 0, 0.28], 0.13)],
+    "icebreaker": [("head", [0, 3.6, 0.45], 0.36), ("torso", [-0.5, 2.8, 0.05], 0.66), ("torso", [0.5, 2.8, 0.05], 0.66), ("torso", [0, 2.95, 0.62], 0.42), ("torso", [-1.18, 3.28, 0], 0.44), ("torso", [1.18, 3.28, 0], 0.44), ("hips", [0, 1.9, 0], 0.58), ("legL", [-0.68, 1.42, 0.22], 0.38), ("legL", [-0.7, 0.68, 0.14], 0.34), ("legL", [-0.7, 0.16, 0.12], 0.3), ("legL", [-0.7, 0.14, 0.55], 0.22), ("legR", [0.68, 1.42, 0.22], 0.38), ("legR", [0.7, 0.68, 0.14], 0.34), ("legR", [0.7, 0.16, 0.12], 0.3), ("legR", [0.7, 0.14, 0.55], 0.22), ("torso", [0, 2.85, -0.82], 0.46), ("armL", [-1.05, 2.0, 1.02], 0.6), ("armL", [-1.05, 1.3, 1.16], 0.56), ("armR", [1.25, 2.35, 1.15], 0.34), ("armR", [1.25, 2.45, 0.5], 0.36)],
+}
+
+def part_aabb(p):
+    T = np.array(part_tris(p)).reshape(-1, 3)
+    return T.min(0), T.max(0), T
+
+def components(parts, skip=("glass", "dot")):   # 全息红点本来就悬在镜片中
+    """按包围盒相交把零件分成连通块；返回每块的零件下标列表"""
+    idx = [i for i, p in enumerate(parts) if p["m"] not in skip]
+    boxes = {i: part_aabb(parts[i])[:2] for i in idx}
+    parent = {i: i for i in idx}
+    def find(a):
+        while parent[a] != a: parent[a] = parent[parent[a]]; a = parent[a]
+        return a
+    for a in idx:
+        for b in idx:
+            if b <= a: continue
+            (amin, amax), (bmin, bmax) = boxes[a], boxes[b]
+            if np.all(amin - TOL <= bmax) and np.all(bmin - TOL <= amax): parent[find(a)] = find(b)
+    groups = {}
+    for i in idx: groups.setdefault(find(i), []).append(i)
+    return sorted(groups.values(), key=len, reverse=True)
+
+def surface_samples(parts, density=2500, skip=("glass", "glow", "dot")):
+    """按面积均匀采样模型表面（每平方米约 density 个点）"""
+    pts = []; rng = np.random.default_rng(1)
+    for p in parts:
+        if p["m"] in skip: continue
+        T = np.array(part_tris(p))
+        if not len(T): continue
+        area = 0.5 * np.linalg.norm(np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]), axis=1)
+        n = max(8, int(area.sum() * density)); k = rng.choice(len(T), n, p=area / area.sum())
+        u = rng.random((n, 2)); m = u.sum(1) > 1; u[m] = 1 - u[m]
+        tri = T[k]; pts.append(tri[:, 0] + (tri[:, 1] - tri[:, 0]) * u[:, :1] + (tri[:, 2] - tri[:, 0]) * u[:, 1:])
+    return np.concatenate(pts)
+
+def check_hits(name, parts):
+    """正面/侧面投影覆盖率：模型表面点沿视线方向投影后，落在任一判定球投影圆内的比例（与玩家看到的轮廓一致）
+    空气比例：判定球内的随机点，离模型表面超过 6cm 的比例（越高说明判定球越"虚"）"""
+    S = surface_samples(parts)
+    C = np.array([c for _, c, _ in HITS[name]]); R = np.array([r for _, _, r in HITS[name]])
+    cov = {}
+    for view, ax in (("正面", (0, 1)), ("侧面", (2, 1))):
+        d = np.linalg.norm(S[:, None, ax] - C[None, :, ax], axis=2)
+        cov[view] = (d <= R[None] + 0.01).any(1).mean()
+    rng = np.random.default_rng(2); air = []
+    from numpy.linalg import norm
+    for c, r in zip(C, R):
+        q = rng.normal(size=(300, 3)); q = q / norm(q, axis=1, keepdims=True) * (rng.random((300, 1)) ** (1 / 3)) * r + c
+        near = S[norm(S - c, axis=1) < r + 0.1]
+        if len(near) > 3000: near = near[rng.choice(len(near), 3000, replace=False)]
+        if not len(near): air.append(1.0); continue
+        dmin = np.min(norm(q[:, None, :] - near[None], axis=2), axis=1)
+        air.append(float((dmin > 0.06).mean()))
+    return cov, air
+
+def main():
+    spec = json.load(open(os.path.join(ROOT, "src", "data", "models.json"), encoding="utf-8"))
+    ok = True
+    for name in [k for k, v in spec.items() if isinstance(v, dict) and "parts" in v]:
+        if name not in spec: continue
+        m = spec[name]; parts = m["parts"]
+        comps = components(parts)
+        line = f"[{name}] 零件 {len(parts)}，连通块 {len(comps)}"
+        if len(comps) > 1:
+            ok = False
+            for c in comps[1:]:
+                desc = ", ".join(f"#{i}({parts[i]['t']}/{parts[i]['m']}/{parts[i].get('g', '-')})" for i in c[:4])
+                line += f"\n    ⚠ 浮空零件块：{desc}{' …' if len(c) > 4 else ''}"
+        if "muzzle" in m:
+            mz = np.array(m["muzzle"], float); best = 9
+            for p in parts:
+                mn, mx, _ = part_aabb(p); best = min(best, float(np.linalg.norm(np.maximum(0, np.maximum(mn - mz, mz - mx)))))
+            line += f"\n    枪口离最近零件 {best * 1000:.0f}mm" + (" ⚠ 偏远" if best > 0.05 else "")
+            if best > 0.05: ok = False
+        if name in HITS:
+            cov, air = check_hits(name, parts)
+            line += "\n    判定轮廓覆盖 " + " / ".join(f"{k} {v * 100:.0f}%" for k, v in cov.items()) + (" ⚠ 偏低" if min(cov.values()) < 0.85 else "")
+            worst = max(range(len(air)), key=lambda i: air[i])
+            line += f"，最虚的判定球 #{worst}（{HITS[name][worst][0]}）空气 {air[worst] * 100:.0f}%" + (" ⚠" if air[worst] > 0.5 else "")
+            if min(cov.values()) < 0.85: ok = False
+        print(line)
+    print("\n结果：" + ("全部通过" if ok else "有需要处理的项（见 ⚠）"))
+    return 0 if ok else 1
+
+if __name__ == "__main__":
+    sys.exit(main())

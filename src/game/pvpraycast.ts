@@ -1,0 +1,39 @@
+// PVP:对其他玩家的射线检测。只在 net.pvp 为 true 时被调用(weapons/system.ts 接入处可见),
+// 单机 / 合作联机时这个文件的函数不会被执行到。
+import { V3, clamp, type Vec3 } from '../core/util';
+import { remotes, type RemoteActor } from '../heroes/control/remote';
+import { targetable } from './actors';
+
+const _ab = new V3(), _oa = new V3(), _p = new V3(), _op = new V3(), _cr = new V3(), _A = new V3(), _B = new V3();
+/** 射线 [0,maxT](起点 o,单位方向 d)与胶囊中轴线段 A→B 的最近距离;返回命中点在射线上的参数 t、距离、以及
+ *  命中点在 A→B 上的比例 s(s 接近 1 代表打在角色头部附近) */
+function raySegDist(o: Vec3, d: Vec3, maxT: number, A: Vec3, B: Vec3) {
+  _ab.subVectors(B, A);
+  const abLen2 = Math.max(1e-6, _ab.lengthSq());
+  _oa.subVectors(o, A);
+  const dDotAb = d.dot(_ab), oaDotAb = _oa.dot(_ab), oaDotD = _oa.dot(d);
+  const denom = abLen2 - dDotAb * dDotAb;
+  const s = clamp(denom > 1e-9 ? (dDotAb * oaDotD - oaDotAb) / denom : 0, 0, 1);
+  _p.copy(A).addScaledVector(_ab, s);                 // 胶囊轴上的最近点
+  _op.subVectors(_p, o);
+  const t = clamp(_op.dot(d), 0, maxT);                // 把这一点投影回射线,得到射线上的参数 t
+  _cr.copy(o).addScaledVector(d, t);
+  return { dist: _cr.distanceTo(_p), t, s };
+}
+
+export interface PvpHit { slot: number; dist: number; head: boolean; actor: RemoteActor }
+/**
+ * 对所有其他玩家做射线检测,返回最近的一个命中(没有命中返回 null)。
+ * remotes[] 本身就只装着"别的玩家"的代理对象(本机玩家是 player 单例,不在这个数组里),
+ * 所以不需要专门排除自己。
+ */
+export function raycastPvpActors(o: Vec3, d: Vec3, maxT: number): PvpHit | null {
+  let best: PvpHit | null = null;
+  for (const a of remotes) {
+    if (!targetable(a)) continue;
+    _A.set(a.pos.x, a.pos.y + 0.35, a.pos.z); _B.set(a.pos.x, a.pos.y + 1.55, a.pos.z);
+    const { dist, t, s } = raySegDist(o, d, maxT, _A, _B);
+    if (dist <= a.r + 0.05 && (!best || t < best.dist)) best = { slot: a.slot, dist: t, head: s > 0.82, actor: a };
+  }
+  return best;
+}

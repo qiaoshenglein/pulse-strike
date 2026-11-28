@@ -1,0 +1,26 @@
+{
+  "title": "v9.10 · 文字聊天 + v9.9（加载页 / 新菜单 / 账号 / 后台）",
+  "default": ["typecheck", "srvbuild", "webbuild", "api", "single", "net", "campaign"],
+  "presets": {
+    "quick": ["typecheck", "srvbuild", "api"],
+    "net": ["typecheck", "srvbuild", "net"]
+  },
+  "steps": [
+    { "id": "typecheck", "name": "类型检查", "cmd": ["node", "tools/typecheck.mjs", "--strict"], "report": "typecheck-", "blocking": true, "timeoutMin": 5 },
+    { "id": "srvbuild", "name": "构建服务器", "cmd": ["vite", "build", "--config", "server/vite.server.config.ts"], "blocking": true, "timeoutMin": 5 },
+    { "id": "webbuild", "name": "构建网页（发布版）", "cmd": ["vite", "build"], "timeoutMin": 5 },
+    { "id": "api", "name": "账号 / 后台 / 聊天接口", "cmd": ["node", "tools/apitest.mjs"], "report": "apitest-", "timeoutMin": 5 },
+    { "id": "single", "name": "单机第 1 章", "cmd": ["node", "tools/autotest.mjs", "--chapters", "1"], "report": "autotest-", "timeoutMin": 15 },
+    { "id": "net", "name": "联网（掉线 / 多房间 / 聊天）", "cmd": ["node", "tools/nettest.mjs"], "report": "nettest-", "timeoutMin": 10 },
+    { "id": "campaign", "name": "联网战役第 1 章", "cmd": ["node", "tools/nettest.mjs", "--campaign", "1"], "report": "nettest-", "timeoutMin": 20 },
+    { "id": "pack", "name": "打包服务器", "cmd": ["node", "tools/pack.mjs"], "timeoutMin": 5 }
+  ],
+  "manual": [
+    "加载页：刷新 http://localhost:5173 ，看进度条、提示文字、淡出到菜单是否顺畅",
+    "菜单：首页大按钮 → 战役 / 遭遇战 / 联机 / 设置，各页 Esc 能返回",
+    "账号：右上角「游客」→ 注册一个账号、退出、再登录",
+    "聊天（大厅）：开两个浏览器窗口（一个用无痕窗口），一个建房间、另一个加入；在房间信息下面的聊天框互相发几句，看名字颜色、「游客」标记、进出房间的系统消息",
+    "聊天（对局中）：开始游戏后按 T 打开聊天框，打字时 WASD / R / Q 不应该触发；回车发送后鼠标重新锁定、可以接着打；Esc 取消不会弹出暂停菜单；没打开时新消息 8 秒后淡出",
+    "后台：打开 http://localhost:8080/admin （密码在服务器窗口里），看房间卡片里的最近聊天、「禁言」按钮、「聊天记录」页、设置里的聊天开关和屏蔽词"
+  ]
+}

@@ -1,0 +1,264 @@
+// 战役运行器：章节开始 → 逐步执行目标（到达 / 互动 / 多点互动 / 守点 / 骇入并坚守 / 歼灭 / Boss）
+// → 存档点 → 倒地救援 → 失败重试 → 章节完成与解锁
+import { V3, $, type Vec3 } from '../core/util';
+import { Sfx } from '../core/audio';
+import { player, game, input, hooks } from '../game/state';
+import { resetGame, enterPlay, showOverlay } from '../game/flow';
+import { loadMap, currentMap } from '../game/maploader';
+import { spawner, campaignSpawn, stopSpawns, spawnPending } from '../game/spawner';
+import { aliveCount, spawnEnemy, resetEnemies, type Enemy } from '../enemies/manager';
+import { resetOrbs } from '../enemies/common';
+import { resetTurret } from '../ultimate/turret';
+import { RT, ws, resetWeapons } from '../weapons/system';
+import { spawnMate, clearMates, resetMatesNear, mates, rescue, type MateId } from '../allies/mates';
+import { CHAPTERS, type Chapter, type Step } from './chapters';
+import { campaign, DIFF, saveProgress, campaignApi } from './state';
+import { say, updateDialogue, clearDialogue, dialogueBusy } from './dialogue';
+import { callout, updateCallouts, resetCallouts } from './callouts';
+import { makeProp, setPropState, animateProps, showZone, showPillar, animateZone, type Prop } from './props';
+import { banner, feed, refreshHud } from '../ui/hud';
+import type { EnemyId } from '../world/mapdef';
+
+const R = {
+  ch: null as Chapter | null, idx: 0, i: 0, started: false, t: 0, hold: 0, defT: 0, phase: 'interact' as 'interact' | 'defend',
+  multiDone: [] as boolean[], props: new Map<string, Prop>(), boss: null as Enemy | null, doneT: -1, ending: false, endT: 0,
+};
+/** HUD 读取的目标信息 */
+export const objInfo = {
+  title: '', text: '', prog: -1, progText: '', pos: null as Vec3 | null, label: '', outside: false,
+  use: null as null | { verb: string; p: number }, type: '', r: 0,
+};
+const key = (p: [number, number]) => p[0] + ',' + p[1];
+const v3 = (p: [number, number]) => new V3(p[0], 0, p[1]);
+const pd = (p: [number, number]) => Math.hypot(player.pos.x - p[0], player.pos.z - p[1]);
+const USE_R = 2.4;
+const using = () => (input.keys.KeyE || input.use) && !player.downed;
+
+/** 按难度增减编队人数 */
+function scale(r: EnemyId[]) {
+  const k = DIFF[campaign.difficulty].count;
+  if (k < 1) return r.filter((_, i) => i % 5 !== 4);
+  if (k > 1) return [...r, ...r.slice(0, Math.ceil(r.length * (k - 1)))];
+  return r;
+}
+function mateSpot(id: MateId, at: Vec3, yaw: number) {
+  const off = id === 'anvil' ? [-2.2, 1.6] : [2.6, -3.4];
+  const fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
+  return new V3(at.x + rx * off[0] + fx * off[1], 0, at.z + rz * off[0] + fz * off[1]);
+}
+
+// ---------- 章节开始 ----------
+export function startChapter(idx: number) {
+  const ch = CHAPTERS[idx]; if (!ch) return;
+  R.ch = ch; R.idx = idx;
+  campaign.active = true; campaign.chapter = idx; spawner.campaign = true;
+  Sfx.init();
+  if (currentMap.id !== ch.map) loadMap(ch.map);
+  resetGame();
+  game.dmgMul = DIFF[campaign.difficulty].dmg;
+  clearMates(); clearDialogue(); resetCallouts();
+  // 任务道具：本章所有互动点先摆出来
+  R.props.clear();
+  for (const st of ch.steps) {
+    const o = st.obj;
+    if (o.type === 'interact') R.props.set(key(o.at), makeProp(o.kind, o.at[0], o.at[1], player.yaw));
+    if (o.type === 'hack') R.props.set(key(o.at), makeProp('terminal', o.at[0], o.at[1], 0));
+    if (o.type === 'multi') for (const p of o.points) R.props.set(key(p), makeProp(o.kind, p[0], p[1], 0));
+  }
+  for (const id of ch.mates) spawnMate(id, mateSpot(id, player.pos, player.yaw), player.yaw);
+  campaign.revives = DIFF[campaign.difficulty].revives; campaign.deaths = 0; campaign.t0 = performance.now();
+  R.ending = false; R.endT = 0;
+  document.body.classList.add('campaign');
+  enterStep(0, false);
+  enterPlay();
+  banner(`${ch.sub} · ${ch.title}`, ch.brief);
+}
+
+function enterStep(i: number, retry: boolean) {
+  const ch = R.ch!, st = ch.steps[i];
+  Object.assign(R, { i, started: false, t: 0, hold: 0, defT: 0, phase: 'interact', boss: null, doneT: -1 });
+  if (st.cp) { campaign.cp = { step: i, pos: player.pos.clone(), yaw: player.yaw }; campaign.revives = DIFF[campaign.difficulty].revives; if (i > 0 && !retry) feed('<em style="color:#9dff6a">✔ 已存档</em>'); }
+  if (st.join) for (const id of st.join) if (!mates.some(m => m.active && m.def.id === id)) { spawnMate(id, mateSpot(id, player.pos, player.yaw), player.yaw); feed(`<em style="color:#4ee6c8">＋ ${id === 'raven' ? '渡鸦' : '铁砧'}</em> 加入小队`); }
+  if (st.say && !retry) say(st.say);
+  const o = st.obj;
+  if (o.type === 'multi') { R.multiDone = o.points.map(() => false); for (const p of o.points) setPropState(R.props.get(key(p))!, 'idle'); }
+  if (o.type === 'interact' || o.type === 'hack') setPropState(R.props.get(key(o.at))!, 'idle');
+  if (!st.waitSay || retry) startObjective();
+}
+function startObjective() {
+  const st = R.ch!.steps[R.i], o = st.obj; R.started = true; R.t = 0;
+  if (o.type === 'defend') campaignSpawn(scale(o.roster), o.max, v3(o.at), true, 2);
+  if (o.type === 'kill') campaignSpawn(scale(o.roster), o.max, o.at ? v3(o.at) : null, false, 2);
+  if (o.type === 'boss') {
+    const e = spawnEnemy(o.id, v3(o.at)); e.hp = e.maxHp = e.type.hp * DIFF[campaign.difficulty].boss; e.yaw = o.yaw ?? 0; R.boss = e;
+    Sfx.play('slam', 0, 1);
+  }
+  if (st.spawn) campaignSpawn(scale(st.spawn.roster), st.spawn.max, st.spawn.at ? v3(st.spawn.at) : ('at' in o ? v3((o as any).at) : (o.type === 'multi' ? v3(o.points[0]) : null)), false, 1);
+}
+function completeStep() {
+  const ch = R.ch!, st = ch.steps[R.i];
+  stopSpawns();
+  if (st.done) say(st.done);
+  showZone(null); showPillar(null);
+  Sfx.play('ultReady', 0, 0.6);
+  if (R.i + 1 < ch.steps.length) enterStep(R.i + 1, false);
+  else { R.ending = true; R.endT = 0; say(ch.outro); objInfo.text = '任务完成'; }
+}
+
+// ---------- 每帧 ----------
+export function updateCampaign(dt: number) {
+  if (!campaign.active || game.mode !== 'play' || !R.ch) return;
+  const now = performance.now();
+  updateDialogue(dt); updateCallouts(dt); animateProps([...R.props.values()], dt, now);
+  updateDowned(dt);
+  if (game.mode !== 'play') return;
+  objInfo.use = null; objInfo.outside = false; objInfo.prog = -1; objInfo.progText = ''; objInfo.title = `${R.ch.sub} · ${R.ch.title}`;
+  if (R.ending) { R.endT += dt; objInfo.pos = null; showPillar(null); if ((!dialogueBusy() && R.endT > 2) || R.endT > 25) victory(); return; }
+  const st = R.ch.steps[R.i], o = st.obj;
+  objInfo.text = st.text; objInfo.type = o.type; objInfo.r = 0;
+  if (!R.started) { R.t += dt; objInfo.pos = null; if (!dialogueBusy() || R.t > 14) startObjective(); return; }
+  R.t += dt;
+  switch (o.type) {
+    case 'reach': {
+      objInfo.pos = v3(o.at); objInfo.label = st.text; showPillar(objInfo.pos);
+      if (pd(o.at) < (o.r ?? 4)) completeStep();
+      break;
+    }
+    case 'interact': {
+      objInfo.pos = v3(o.at); objInfo.label = o.verb; showPillar(objInfo.pos);
+      const prop = R.props.get(key(o.at))!;
+      if (pd(o.at) < USE_R) {
+        if (using()) { R.hold += dt; setPropState(prop, 'active'); } else R.hold = Math.max(0, R.hold - dt * 0.5);
+        objInfo.use = { verb: o.verb, p: R.hold / o.hold };
+      }
+      objInfo.prog = R.hold / o.hold;
+      if (R.hold >= o.hold) { setPropState(prop, 'done'); burstAt(o.at); completeStep(); }
+      break;
+    }
+    case 'multi': {
+      const left = o.points.map((p, k) => ({ p, k })).filter(x => !R.multiDone[x.k]);
+      const near = left.sort((a, b) => pd(a.p) - pd(b.p))[0];
+      objInfo.text = `${st.text}（${o.points.length - left.length}/${o.points.length}）`;
+      objInfo.pos = v3(near.p); objInfo.label = o.verb; showPillar(objInfo.pos);
+      if (pd(near.p) < USE_R) {
+        if (using()) { R.hold += dt; setPropState(R.props.get(key(near.p))!, 'active'); } else R.hold = Math.max(0, R.hold - dt * 0.5);
+        objInfo.use = { verb: o.verb, p: R.hold / o.hold };
+        if (R.hold >= o.hold) {
+          R.multiDone[near.k] = true; R.hold = 0; setPropState(R.props.get(key(near.p))!, 'done'); burstAt(near.p);
+          feed(`✔ ${o.verb} ${o.points.length - left.length + 1}/${o.points.length}`);
+          if (R.multiDone.every(Boolean)) completeStep();
+        }
+      }
+      break;
+    }
+    case 'defend': case 'hack': {
+      const center = v3(o.at); objInfo.r = o.r;
+      if (o.type === 'hack' && R.phase === 'interact') {
+        objInfo.pos = center; objInfo.label = o.verb; showPillar(center);
+        if (pd(o.at) < USE_R) {
+          if (using()) R.hold += dt; else R.hold = Math.max(0, R.hold - dt * 0.5);
+          objInfo.use = { verb: o.verb, p: R.hold / o.hold };
+        }
+        if (R.hold >= o.hold) {
+          R.phase = 'defend'; setPropState(R.props.get(key(o.at))!, 'active'); showPillar(null);
+          campaignSpawn(scale(o.roster), o.max, center, true, 2);
+          feed('骇入中……守住终端'); Sfx.play('lock', 0, 0.6);
+        }
+        break;
+      }
+      showZone(center, o.r);
+      const inside = pd(o.at) < o.r && !player.downed;
+      if (inside) R.defT += dt;
+      animateZone(now, inside);
+      objInfo.pos = center; objInfo.label = o.type === 'hack' ? '守住终端' : '守住区域';
+      objInfo.outside = !inside; objInfo.prog = R.defT / o.time;
+      objInfo.progText = `${o.type === 'hack' ? '骇入进度' : '坚守'} ${Math.floor(R.defT)}/${o.time} 秒${inside ? '' : '（已暂停）'}`;
+      if (R.defT >= o.time) { if (o.type === 'hack') setPropState(R.props.get(key(o.at))!, 'done'); completeStep(); }
+      break;
+    }
+    case 'kill': {
+      objInfo.pos = null; showPillar(null);
+      const n = aliveCount() + spawner.queue.length;
+      objInfo.progText = `剩余敌人 ${n}`;
+      if (!spawnPending() && aliveCount() === 0 && R.t > 1) completeStep();
+      break;
+    }
+    case 'boss': {
+      objInfo.pos = null; showPillar(null);
+      if (R.boss && !R.boss.alive) { if (R.doneT < 0) R.doneT = 0; R.doneT += dt; if (R.doneT > 2.5) { if (aliveCount() === 0 || R.doneT > 8) completeStep(); } }
+      break;
+    }
+  }
+}
+function burstAt(_p: [number, number]) { Sfx.play('magIn', 0, 0.8); }
+
+// ---------- 倒地与救援 ----------
+hooks.playerDown = () => {
+  if (!campaign.active) return false;
+  const can = campaign.revives > 0 && mates.some(m => m.active && !m.down);
+  if (!can) return false;
+  player.downed = true; player.downT = 0; player.hp = 0; rescue.p = 0; ws.firing = false; ws.ads = false;
+  document.body.classList.add('downed'); callout('playerDown');
+  return true;
+};
+function updateDowned(dt: number) {
+  if (!player.downed) return;
+  player.downT += dt;
+  if (rescue.p >= 1) {
+    player.downed = false; player.hp = player.maxHp * 0.5; player.lastHurt = performance.now(); campaign.revives--;
+    document.body.classList.remove('downed'); callout('revived'); refreshHud(); Sfx.play('heal', 0, 1);
+    return;
+  }
+  if (player.downT > 20 || !mates.some(m => m.active && !m.down)) fail();
+}
+
+// ---------- 失败 / 重试 / 完成 ----------
+function fail() {
+  if (game.mode !== 'play') return;
+  game.mode = 'over'; ws.firing = false; document.body.classList.remove('playing', 'downed');
+  if (document.pointerLockElement) document.exitPointerLock();
+  stopSpawns(); clearDialogue();
+  $('overTitle').innerHTML = '任务<span>失败</span>'; $('overSub').textContent = 'MISSION FAILED';
+  $('overRes').innerHTML = `${R.ch!.sub} · ${R.ch!.title}<br>当前目标：${R.ch!.steps[R.i].text}`;
+  showOverlay('over', 'fail'); Sfx.play('lose');
+  RT.forEach(w => w.model.root.visible = false);
+}
+export function retryFromCheckpoint() {
+  if (!R.ch) return;
+  const cp = campaign.cp;
+  resetEnemies(); resetOrbs(); resetTurret(); stopSpawns(); clearDialogue();
+  player.pos.copy(cp.pos); player.vel.set(0, 0, 0); player.yaw = cp.yaw; player.pitch = 0; player.hp = player.maxHp; player.downed = false; player.lastHurt = -1e9;
+  document.body.classList.remove('downed');
+  resetWeapons(); resetMatesNear(cp.pos, cp.yaw);
+  campaign.deaths++; campaign.revives = DIFF[campaign.difficulty].revives;
+  R.ending = false;
+  enterStep(cp.step, true);
+  enterPlay();
+  banner('从存档点继续', R.ch.steps[cp.step].text);
+}
+function victory() {
+  const ch = R.ch!;
+  game.mode = 'over'; ws.firing = false; document.body.classList.remove('playing');
+  if (document.pointerLockElement) document.exitPointerLock();
+  campaign.unlocked = Math.max(campaign.unlocked, Math.min(CHAPTERS.length, R.idx + 2)); saveProgress();
+  const secs = (performance.now() - campaign.t0) / 1000, acc = game.shots ? Math.round(game.hits / game.shots * 100) : 0;
+  $('overTitle').innerHTML = `${ch.sub}<span> 完成</span>`; $('overSub').textContent = ch.title;
+  $('overRes').innerHTML = `用时 <b>${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, '0')}</b>　击毁 <b>${game.kills}</b>　命中率 <b>${acc}%</b><br>`
+    + `队友击毁 <b>${game.allyKills}</b>　炮台击毁 <b>${game.turretKills}</b>　读档 <b>${campaign.deaths}</b> 次<br>`
+    + `<span style="opacity:.8">下一章：${ch.next || '—'}</span>`;
+  showOverlay('over', R.idx + 1 < CHAPTERS.length ? 'win' : 'last'); Sfx.play('win');
+  RT.forEach(w => w.model.root.visible = false);
+}
+export function leaveCampaign() {
+  campaign.active = false; spawner.campaign = false; stopSpawns();
+  clearMates(); clearDialogue(); showZone(null); showPillar(null);
+  player.downed = false; R.ch = null; R.ending = false;
+  document.body.classList.remove('campaign', 'downed');
+}
+campaignApi.start = startChapter;
+campaignApi.retry = retryFromCheckpoint;
+campaignApi.next = () => startChapter(R.idx + 1);
+campaignApi.leave = leaveCampaign;
+campaignApi.fail = fail;
+/** 测试与调试用 */
+export const runnerState = R;

@@ -1,0 +1,11 @@
+{
+ "adminSalt": "47b55e411056a7d78f16553dd30ec997",
+ "adminHash": "def389e93711c60dd3c369c4690cf8ce949499a8f55b4a32537354e1101c78b6",
+ "maxRooms": 4,
+ "allowGuestsOnline": true,
+ "allowRegister": true,
+ "maintenance": false,
+ "notice": "",
+ "chatOn": true,
+ "chatFilter": []
+}

@@ -1,0 +1,37 @@
+// 医疗包：靠近即回复 75 点，12 秒后刷新
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { V3, rand } from '../core/util';
+import { levelRoot } from '../world/level';
+import { Sfx } from '../core/audio';
+import { M } from '../world/materials';
+import { emit } from '../fx/effects';
+import { player, hooks } from './state';
+
+interface Pickup { g: THREE.Group; icon: THREE.Group; rim: THREE.Mesh; active: boolean; timer: number; pos: THREE.Vector3 }
+const pickups: Pickup[] = [];
+export function initPickups(list: number[][]) {
+  pickups.length = 0;   // 旧网格随 levelRoot 一起被卸载
+  for (const [x, z] of list) {
+    const g = new THREE.Group(); g.position.set(x, 0, z);
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.8, 0.12, 24), M.darkMetal); base.position.y = 0.06; base.receiveShadow = true; g.add(base);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.035, 6, 32), M.heal); rim.rotation.x = Math.PI / 2; rim.position.y = 0.13; g.add(rim);
+    const icon = new THREE.Group(); icon.position.y = 0.9;
+    icon.add(new THREE.Mesh(new RoundedBoxGeometry(0.5, 0.16, 0.16, 2, 0.04), M.heal), new THREE.Mesh(new RoundedBoxGeometry(0.16, 0.5, 0.16, 2, 0.04), M.heal));
+    g.add(icon); levelRoot.add(g);
+    pickups.push({ g, icon, rim, active: true, timer: 0, pos: new V3(x, 0, z) });
+  }
+}
+export function resetPickups() { for (const p of pickups) { p.active = true; p.icon.visible = true; p.rim.visible = true; } }
+const _v = new V3(), _v2 = new V3();
+export function updatePickups(dt: number) {
+  for (const p of pickups) {
+    p.icon.rotation.y += dt * 1.6; p.icon.position.y = 0.9 + Math.sin(performance.now() * 0.003) * 0.08;
+    if (!p.active) { p.timer -= dt; if (p.timer <= 0) { p.active = true; p.icon.visible = true; p.rim.visible = true; } continue; }
+    if (player.hp < player.maxHp && p.pos.distanceTo(_v.set(player.pos.x, 0, player.pos.z)) < 1.2) {
+      player.hp = Math.min(player.maxHp, player.hp + 75); p.active = false; p.timer = 12; p.icon.visible = false; p.rim.visible = false;
+      for (let k = 0; k < 24; k++) emit(_v2.set(p.pos.x + (rand() - .5), 0.3 + rand() * 1.4, p.pos.z + (rand() - .5)), _v.set(0, 1.5 + rand() * 2, 0), 0.8, 0.12, 0, [2, 6, 1.2], 0, 1);
+      Sfx.play('heal'); hooks.refreshHud();
+    }
+  }
+}

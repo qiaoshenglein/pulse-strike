@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>脉冲突击 · 后台管理</title>
+<style>
+:root{--bg:#0b131e;--card:#121d2c;--card2:#172437;--line:rgba(255,255,255,.08);--txt:#e6eef7;--dim:#8ea0b5;--acc:#ff9c1a;--cy:#58f3ff;--ok:#7dff9a;--bad:#ff6a5c;--warn:#ffc24a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.5 'PingFang SC','Microsoft YaHei','Segoe UI',sans-serif}
+button{font:inherit;cursor:pointer;color:var(--txt);background:var(--card2);border:1px solid rgba(255,255,255,.14);border-radius:6px;padding:5px 12px}
+button:hover{border-color:var(--cy)}
+button.pri{background:var(--acc);color:#1a1208;border-color:var(--acc);font-weight:700}
+button.danger{border-color:rgba(255,106,92,.5);color:#ffb3aa}
+button.danger:hover{background:rgba(255,106,92,.15)}
+button.sm{padding:2px 8px;font-size:12px}
+button:disabled{opacity:.4;cursor:not-allowed}
+input,select,textarea{font:inherit;color:var(--txt);background:#0d1724;border:1px solid rgba(255,255,255,.16);border-radius:6px;padding:6px 10px;outline:none}
+input:focus,select:focus,textarea:focus{border-color:var(--cy)}
+header{display:flex;align-items:center;gap:18px;padding:12px 22px;background:#0e1826;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+header h1{margin:0;font-size:18px;letter-spacing:2px}
+header h1 span{color:var(--acc)}
+nav{display:flex;gap:4px}
+nav button{background:none;border:0;border-bottom:2px solid transparent;border-radius:0;padding:8px 14px;color:var(--dim)}
+nav button.on{color:var(--txt);border-bottom-color:var(--acc)}
+header .sp{flex:1}
+header .st{color:var(--dim);font-size:12px}
+main{padding:20px 22px;max-width:1400px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.kpi .lbl{color:var(--dim);font-size:12px;letter-spacing:1px}
+.kpi .v{font-size:28px;font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums}
+.kpi .v small{font-size:14px;color:var(--dim);font-weight:400}
+.kpi .s{font-size:12px;color:var(--dim)}
+.kpi.warn .v{color:var(--warn)}.kpi.bad .v{color:var(--bad)}
+.bar{height:5px;background:rgba(255,255,255,.08);border-radius:3px;margin-top:8px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--cy);border-radius:3px}
+h2{font-size:15px;letter-spacing:1px;margin:24px 0 10px;color:var(--dim);font-weight:600}
+.charts{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}
+.chart svg{width:100%;height:120px;display:block}
+.chart .ttl{display:flex;justify-content:space-between;color:var(--dim);font-size:12px;margin-bottom:6px}
+.chart .ttl b{color:var(--txt);font-size:14px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;color:var(--dim);font-weight:500;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+tr:hover td{background:rgba(255,255,255,.02)}
+.tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:10px;background:rgba(255,255,255,.1);margin-right:4px;white-space:nowrap}
+.tag.ok{background:rgba(125,255,154,.15);color:var(--ok)}.tag.bad{background:rgba(255,106,92,.18);color:#ffb3aa}.tag.cy{background:rgba(88,243,255,.14);color:var(--cy)}.tag.warn{background:rgba(255,194,74,.15);color:var(--warn)}
+.room{margin-bottom:12px}
+.room .hd{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.room .hd b.code{font-size:22px;letter-spacing:3px;color:var(--cy)}
+.room .meta{color:var(--dim);font-size:12px;display:flex;gap:14px;flex-wrap:wrap;margin:6px 0 10px}
+.room .acts{margin-left:auto;display:flex;gap:6px}
+.toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.toolbar .sp{flex:1}
+.empty{color:var(--dim);padding:30px;text-align:center}
+.pager{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:10px;color:var(--dim)}
+.form{display:grid;grid-template-columns:160px 1fr;gap:12px 16px;align-items:center;max-width:720px}
+.form .hint{grid-column:2;color:var(--dim);font-size:12px;margin-top:-8px}
+.sw{position:relative;width:44px;height:24px;display:inline-block}
+.sw input{opacity:0;width:0;height:0}
+.sw span{position:absolute;inset:0;background:rgba(255,255,255,.15);border-radius:12px;transition:.2s}
+.sw span::before{content:'';position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:.2s}
+.sw input:checked+span{background:var(--acc)}.sw input:checked+span::before{transform:translateX(20px)}
+#login{min-height:100vh;display:flex;align-items:center;justify-content:center}
+#login .card{width:340px;padding:26px}
+#login h1{margin:0 0 4px;font-size:22px;letter-spacing:2px}#login h1 span{color:var(--acc)}
+#login p{color:var(--dim);margin:0 0 18px;font-size:13px}
+#login input{width:100%;margin-bottom:12px;padding:10px}
+#login button{width:100%;padding:10px}
+.msg{color:var(--warn);font-size:13px;min-height:20px;margin-top:8px}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;z-index:20}
+.modal.on{display:flex}
+.modal .card{width:min(520px,92vw);max-height:86vh;overflow:auto}
+.modal h3{margin:0 0 12px}
+.modal .row{display:flex;gap:10px;align-items:center;margin:10px 0}
+.modal .row label{width:80px;color:var(--dim)}
+.modal .foot{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
+.kv{display:grid;grid-template-columns:110px 1fr;gap:6px 12px;font-size:13px}
+.kv span{color:var(--dim)}
+.ev{font-size:13px;display:grid;grid-template-columns:150px 90px 1fr 130px;gap:10px;padding:6px 10px;border-bottom:1px solid var(--line)}
+.ev .t{color:var(--dim);font-variant-numeric:tabular-nums}.ev .ip{color:var(--dim);font-size:12px}
+.toast{position:fixed;right:20px;bottom:20px;background:var(--card2);border:1px solid var(--cy);border-radius:8px;padding:10px 16px;display:none;z-index:30;max-width:420px}
+.mono{font-family:Consolas,Menlo,monospace}
+@media (max-width:760px){header{flex-wrap:wrap}.form{grid-template-columns:1fr}.form .hint{grid-column:1}.ev{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+<div id="login" style="display:none"><div class="card">
+  <h1>PULSE <span>STRIKE</span></h1><p>脉冲突击 · 服务器后台</p>
+  <input id="lpass" type="password" placeholder="管理员密码" autocomplete="current-password">
+  <button class="pri" id="lbtn">登录</button>
+  <div class="msg" id="lmsg"></div>
+  <p style="margin-top:14px;font-size:12px">第一次启动服务器时，密码会打印在服务器日志里（「已随机生成后台管理员密码」那一行）；也可以用 <span class="mono">--admin-pass</span> 指定。</p>
+</div></div>
+
+<div id="app" style="display:none">
+<header>
+  <h1>PULSE <span>STRIKE</span> · 后台</h1>
+  <nav id="nav">
+    <button data-tab="overview" class="on">概览</button><button data-tab="rooms">房间</button><button data-tab="accounts">玩家账号</button><button data-tab="settings">设置</button><button data-tab="events">操作记录</button>
+  </nav>
+  <div class="sp"></div>
+  <span class="st" id="st"></span>
+  <button class="sm" id="logout">退出</button>
+</header>
+<main>
+  <!-- 概览 -->
+  <section data-pane="overview">
+    <div class="grid" id="kpis"></div>
+    <h2>负载曲线　<button class="sm" data-range="1h" id="r1h">最近 1 小时</button> <button class="sm" data-range="24h" id="r24h">最近 24 小时</button></h2>
+    <div class="charts" id="charts"></div>
+    <h2>服务器信息</h2>
+    <div class="card kv" id="sysinfo"></div>
+  </section>
+  <!-- 房间 -->
+  <section data-pane="rooms" style="display:none">
+    <div class="toolbar">
+      <input id="annAll" placeholder="向所有房间发公告（玩家屏幕上会弹出）" style="flex:1;min-width:240px" maxlength="200">
+      <button id="annAllBtn">发送公告</button>
+    </div>
+    <div id="roomList"></div>
+  </section>
+  <!-- 玩家账号 -->
+  <section data-pane="accounts" style="display:none">
+    <div class="toolbar">
+      <input id="aq" placeholder="搜索账号名 / ID / IP" style="width:240px">
+      <select id="af"><option value="all">全部</option><option value="online">在线</option><option value="banned">已封禁</option></select>
+      <select id="as"><option value="lastLogin">按最近登录</option><option value="created">按注册时间</option><option value="play">按游戏时长</option><option value="kills">按击毁数</option><option value="name">按名字</option></select>
+      <div class="sp"></div><span class="st" id="atotal"></span>
+    </div>
+    <div class="card" style="padding:0;overflow:auto"><table><thead><tr><th>账号</th><th>状态</th><th>注册</th><th>最近登录</th><th>最近 IP</th><th>通关</th><th>击毁</th><th>时长</th><th>联机</th><th></th></tr></thead><tbody id="atbody"></tbody></table></div>
+    <div class="pager"><button class="sm" id="aprev">上一页</button><span id="apage"></span><button class="sm" id="anext">下一页</button></div>
+  </section>
+  <!-- 设置 -->
+  <section data-pane="settings" style="display:none">
+    <div class="card"><div class="form">
+      <label>同时最多房间数</label><div><input id="sMax" type="number" min="1" max="32" style="width:100px"> <span class="st" id="sMaxHint"></span></div>
+      <div class="hint">每个房间是一个独立进程，约占 150–250 MB 内存。改小不会关掉已经开着的房间。</div>
+      <label>游客可以联机</label><label class="sw"><input type="checkbox" id="sGuest"><span></span></label>
+      <div class="hint">关掉后，联机必须先登录（单机不受影响）。</div>
+      <label>开放注册</label><label class="sw"><input type="checkbox" id="sReg"><span></span></label>
+      <label>维护模式</label><label class="sw"><input type="checkbox" id="sMaint"><span></span></label>
+      <div class="hint">打开后不能创建新房间（已经在玩的不受影响），适合更新服务器前使用。</div>
+      <label>首页公告</label><input id="sNotice" maxlength="200" placeholder="显示在游戏主菜单首页（留空 = 不显示）">
+      <span></span><div><button class="pri" id="sSave">保存设置</button> <span class="st" id="sMsg"></span></div>
+    </div></div>
+    <h2>管理员密码</h2>
+    <div class="card"><div class="form">
+      <label>原密码</label><input id="pOld" type="password" autocomplete="current-password">
+      <label>新密码</label><input id="pNew" type="password" autocomplete="new-password" placeholder="至少 8 位">
+      <span></span><div><button id="pSave">修改密码</button> <span class="st" id="pMsg"></span></div>
+    </div></div>
+  </section>
+  <!-- 操作记录 -->
+  <section data-pane="events" style="display:none">
+    <div class="toolbar">
+      <select id="et"><option value="">全部</option><option value="register">注册</option><option value="login">登录</option><option value="loginFail">登录失败</option><option value="ban">封禁</option><option value="unban">解封</option><option value="kick">踢人</option><option value="announce">公告</option><option value="roomCreate">创建房间</option><option value="roomClose">关闭房间</option><option value="settings">设置</option><option value="admin">管理员</option><option value="adminFail">后台登录失败</option></select>
+      <div class="sp"></div><button class="sm" id="eRefresh">刷新</button>
+    </div>
+    <div class="card" style="padding:0" id="evList"></div>
+  </section>
+</main>
+</div>
+
+<div class="modal" id="modal"><div class="card" id="modalBody"></div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+'use strict';
+const $ = (s, el = document) => el.querySelector(s), $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmtDur = (s) => { s = Math.round(s || 0); if (s < 60) return s + ' 秒'; if (s < 3600) return Math.floor(s / 60) + ' 分'; if (s < 86400) return Math.floor(s / 3600) + ' 小时 ' + Math.floor(s % 3600 / 60) + ' 分'; return Math.floor(s / 86400) + ' 天 ' + Math.floor(s % 86400 / 3600) + ' 小时'; };
+const fmtT = (t) => t ? new Date(t).toLocaleString('zh-CN', { hour12: false }) : '—';
+const ago = (t) => { if (!t) return '—'; const s = (Date.now() - t) / 1000; return s < 60 ? '刚刚' : s < 3600 ? Math.floor(s / 60) + ' 分钟前' : s < 86400 ? Math.floor(s / 3600) + ' 小时前' : Math.floor(s / 86400) + ' 天前'; };
+const HERO = { spark: '火花', anvil: '铁砧', raven: '渡鸦', egret: '白鹭' };
+function toast(t, ms = 3000) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(el._t); el._t = setTimeout(() => el.style.display = 'none', ms); }
+async function api(path, opt = {}) {
+  const r = await fetch('/admin/api/' + path, { method: opt.method || (opt.body ? 'POST' : 'GET'), credentials: 'same-origin', headers: { 'content-type': 'application/json', 'x-admin': '1' }, body: opt.body ? JSON.stringify(opt.body) : undefined });
+  let d = null; try { d = await r.json(); } catch {}
+  if (r.status === 401 && path !== 'login') { showLogin(); throw new Error('请先登录'); }
+  if (!r.ok) throw new Error(d?.error || '请求失败 ' + r.status);
+  return d;
+}
+// ---------- 登录 ----------
+function showLogin() { $('#app').style.display = 'none'; $('#login').style.display = 'flex'; $('#lpass').focus(); stopTimer(); }
+async function doLogin() {
+  $('#lmsg').textContent = '';
+  try { await api('login', { body: { pass: $('#lpass').value } }); $('#lpass').value = ''; start(); }
+  catch (e) { $('#lmsg').textContent = e.message; }
+}
+$('#lbtn').onclick = doLogin; $('#lpass').onkeydown = (e) => { if (e.key === 'Enter') doLogin(); };
+$('#logout').onclick = async () => { try { await api('logout', { body: {} }); } catch {} showLogin(); };
+// ---------- 页签 ----------
+let tab = 'overview', timer = 0, range = '1h';
+$$('#nav button').forEach(b => b.onclick = () => go(b.dataset.tab));
+function go(t) { tab = t; $$('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t)); $$('[data-pane]').forEach(p => p.style.display = p.dataset.pane === t ? '' : 'none'); refresh(); location.hash = t; }
+function stopTimer() { clearInterval(timer); timer = 0; }
+function start() { $('#login').style.display = 'none'; $('#app').style.display = ''; go(location.hash.slice(1) || 'overview'); stopTimer(); timer = setInterval(() => { if (tab === 'overview' || tab === 'rooms') refresh(true); }, 5000); }
+async function refresh(quiet) {
+  try {
+    if (tab === 'overview') await loadOverview();
+    else if (tab === 'rooms') await loadRooms();
+    else if (tab === 'accounts' && !quiet) await loadAccounts();
+    else if (tab === 'settings' && !quiet) await loadSettings();
+    else if (tab === 'events' && !quiet) await loadEvents();
+    $('#st').textContent = '更新于 ' + new Date().toLocaleTimeString('zh-CN', { hour12: false });
+  } catch (e) { $('#st').textContent = '⚠ ' + e.message; }
+}
+// ---------- 概览 ----------
+function kpi(lbl, v, s, frac, cls) { return `<div class="card kpi ${cls || ''}"><div class="lbl">${lbl}</div><div class="v">${v}</div><div class="s">${s || ''}</div>${frac !== undefined ? `<div class="bar"><i style="width:${Math.min(100, Math.max(0, frac * 100))}%;${frac > 0.85 ? 'background:var(--bad)' : frac > 0.65 ? 'background:var(--warn)' : ''}"></i></div>` : ''}</div>`; }
+async function loadOverview() {
+  const [o, h] = await Promise.all([api('overview'), api('history?range=' + range)]);
+  const memF = o.mem.usedMB / o.mem.totalMB, tickCls = o.worstTick > 25 ? 'bad' : o.worstTick > 12 ? 'warn' : '';
+  $('#kpis').innerHTML = [
+    kpi('在线玩家', o.players.online, `账号 ${o.players.accounts} · 游客 ${o.players.guests}${o.players.ai ? ` · AI 代打 ${o.players.ai}` : ''}`),
+    kpi('房间', `${o.rooms.count}<small> / ${o.rooms.max}</small>`, `游戏中 ${o.rooms.playing} · ${o.rooms.spare ? '有备用进程' : '无备用进程'}${o.settings.maintenance ? ' · <b style="color:var(--warn)">维护模式</b>' : ''}`, o.rooms.count / o.rooms.max),
+    kpi('CPU', o.cpu.percent + '<small> %</small>', `${o.cpu.cores} 核${o.cpu.load[0] ? ` · 负载 ${o.cpu.load.join(' / ')}` : ''}`, o.cpu.percent / 100),
+    kpi('内存', `${(o.mem.usedMB / 1024).toFixed(1)}<small> / ${(o.mem.totalMB / 1024).toFixed(1)} GB</small>`, `网关 ${o.mem.gatewayMB} MB · 房间进程共 ${o.mem.roomsMB} MB`, memF),
+    kpi('模拟耗时（最慢的房间）', o.worstTick + '<small> ms</small>', '每步预算 33 ms，P95', o.worstTick / 33, tickCls),
+    kpi('上行带宽', o.bandwidthKBps + '<small> KB/s</small>', `≈ ${(o.bandwidthKBps * 8 / 1024).toFixed(2)} Mbps（快照，压缩后）`),
+    kpi('账号', o.accounts.total, `今天注册 ${o.accounts.today} · 24 小时内登录 ${o.accounts.active24h} · 封禁 ${o.accounts.banned}`),
+    kpi('运行时间', fmtDur(o.uptime), 'Node ' + o.node),
+  ].join('');
+  $('#sysinfo').innerHTML = `<span>系统</span><b>${esc(o.platform)}</b><span>CPU</span><b>${esc(o.cpu.model)}</b><span>Node.js</span><b>${esc(o.node)}</b><span>游客联机</span><b>${o.settings.allowGuestsOnline ? '允许' : '不允许'}</b><span>注册</span><b>${o.settings.allowRegister ? '开放' : '关闭'}</b><span>首页公告</span><b>${esc(o.settings.notice) || '（无）'}</b>`;
+  const S = h.samples, last = S[S.length - 1] || {};
+  $('#charts').innerHTML = [
+    chart('CPU', S, 'cpu', '%', 100, 'var(--cy)'), chart('内存', S, 'mem', 'MB', o.mem.totalMB, '#a98bff'),
+    chart('在线玩家', S, 'players', '人', null, 'var(--acc)'), chart('房间', S, 'rooms', '个', o.rooms.max, 'var(--ok)'),
+    chart('最慢房间的模拟耗时 P95', S, 'tick', 'ms', 33, 'var(--warn)'),
+  ].join('');
+  $('#r1h').classList.toggle('pri', range === '1h'); $('#r24h').classList.toggle('pri', range === '24h');
+}
+$$('[data-range]').forEach(b => b.onclick = () => { range = b.dataset.range; refresh(); });
+function chart(title, S, k, unit, max, color) {
+  const W = 600, H = 120, P = 4, vals = S.map(s => s[k] || 0), mx = Math.max(max || 0, ...vals, 1);
+  const n = vals.length, x = (i) => n <= 1 ? W : P + (W - 2 * P) * i / (n - 1), y = (v) => H - P - (H - 2 * P) * v / mx;
+  const pts = vals.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  const area = n ? `M${x(0)},${H - P} L${pts.split(' ').join(' L')} L${x(n - 1)},${H - P} Z` : '';
+  const cur = vals[n - 1] ?? 0, peak = Math.max(0, ...vals);
+  const t0 = S[0]?.t, t1 = S[n - 1]?.t;
+  return `<div class="card chart"><div class="ttl"><span>${title}</span><span><b>${cur}</b> ${unit} · 峰值 ${peak}</span></div>
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${[0.25, 0.5, 0.75].map(f => `<line x1="0" x2="${W}" y1="${H * f}" y2="${H * f}" stroke="rgba(255,255,255,.06)"/>`).join('')}
+    ${n ? `<path d="${area}" fill="${color}" opacity=".12"/><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke"/>` : `<text x="${W / 2}" y="${H / 2}" fill="#8ea0b5" text-anchor="middle" font-size="14">还没有数据（每 5 秒采样一次）</text>`}</svg>
+    <div class="ttl" style="margin:4px 0 0"><span>${t0 ? new Date(t0).toLocaleTimeString('zh-CN', { hour12: false }) : ''}</span><span>${t1 ? new Date(t1).toLocaleTimeString('zh-CN', { hour12: false }) : ''}</span></div></div>`;
+}
+// ---------- 房间 ----------
+async function loadRooms() {
+  const { rooms } = await api('rooms');
+  if (!rooms.length) { $('#roomList').innerHTML = '<div class="card empty">现在没有房间。玩家在游戏的「联机」页创建房间后会出现在这里。</div>'; return; }
+  $('#roomList').innerHTML = rooms.map(r => {
+    const b = r.brief, st = r.state === 'game' ? `<span class="tag cy">游戏中</span>${b ? `第 ${b.chapter} 章 · 步骤 ${b.step}/${b.steps}「${esc(b.text)}」` : `第 ${r.chapter} 章`}` : r.state === 'lobby' ? '<span class="tag">大厅</span>' : '<span class="tag warn">启动中</span>';
+    const pl = r.players.map(p => {
+      const pb = b?.players.find(x => x.slot === p.slot);
+      return `<tr><td>${p.host ? '★ ' : ''}<b>${esc(p.name)}</b> ${p.guest ? '<span class="tag">游客</span>' : '<span class="tag cy">账号</span>'}${p.ai ? '<span class="tag warn">AI 代打</span>' : ''}</td>
+        <td>${esc(HERO[p.hero] || p.hero)}</td><td>${p.conn ? '<span class="tag ok">在线</span>' : '<span class="tag bad">断线</span>'}</td>
+        <td>${p.conn ? (p.rtt || pb?.rtt || 0) + ' ms' : '—'}</td><td>${pb ? pb.kbps + ' KB/s' : '—'}</td><td class="mono" style="color:var(--dim)">${esc(p.ip)}</td>
+        <td style="text-align:right"><button class="sm danger" data-kick="${r.code}:${p.slot}" data-name="${esc(p.name)}">踢出</button>${p.acctId ? ` <button class="sm" data-acct="${p.acctId}">账号</button>` : ''}</td></tr>`;
+    }).join('');
+    return `<div class="card room"><div class="hd"><b class="code">${r.code}</b>${st}
+      <div class="acts"><button class="sm" data-ann="${r.code}">发公告</button><button class="sm danger" data-close="${r.code}">关闭房间</button></div></div>
+      <div class="meta"><span>开了 ${fmtDur((Date.now() - r.started) / 1000)}</span><span>进程 ${r.pid}</span>${b ? `<span>模拟 P95 ${b.tick.p95} ms（最长 ${b.tick.max}）</span><span>CPU ${b.cpu}%</span><span>内存 ${b.rssMB} MB</span><span>敌人 ${b.enemies}</span><span>上行 ${b.kbpsOut} KB/s</span>` : ''}</div>
+      ${r.players.length ? `<table><thead><tr><th>玩家</th><th>英雄</th><th>状态</th><th>延迟</th><th>流量</th><th>IP</th><th></th></tr></thead><tbody>${pl}</tbody></table>` : '<div class="st">没有玩家</div>'}</div>`;
+  }).join('');
+}
+$('#roomList').addEventListener('click', async (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  try {
+    if (b.dataset.kick) { const [code, slot] = b.dataset.kick.split(':'); const reason = prompt(`把「${b.dataset.name}」踢出房间 ${code}？\n可以填写原因（会显示给他）：`, '你被管理员移出了房间'); if (reason === null) return; await api(`rooms/${code}/kick`, { body: { slot: Number(slot), reason } }); toast('已踢出'); setTimeout(() => refresh(), 600); }
+    if (b.dataset.close) { if (!confirm(`关闭房间 ${b.dataset.close}？里面的玩家会被断开。`)) return; await api(`rooms/${b.dataset.close}/close`, { body: { reason: '管理员关闭了房间' } }); toast('房间已关闭'); setTimeout(() => refresh(), 800); }
+    if (b.dataset.ann) { const text = prompt(`向房间 ${b.dataset.ann} 发公告：`); if (!text) return; await api(`rooms/${b.dataset.ann}/announce`, { body: { text } }); toast('公告已发送'); }
+    if (b.dataset.acct) showAccount(b.dataset.acct);
+  } catch (err) { toast('⚠ ' + err.message); }
+});
+$('#annAllBtn').onclick = async () => { const text = $('#annAll').value.trim(); if (!text) return; try { const r = await api('announce', { body: { text } }); toast(`已发送到 ${r.sent} 个房间`); $('#annAll').value = ''; } catch (e) { toast('⚠ ' + e.message); } };
+// ---------- 玩家账号 ----------
+let apage = 1, aTimer = 0;
+async function loadAccounts() {
+  const q = new URLSearchParams({ q: $('#aq').value.trim(), filter: $('#af').value, sort: $('#as').value, page: apage, size: 30 });
+  const d = await api('accounts?' + q);
+  $('#atotal').textContent = `共 ${d.total} 个`;
+  const pages = Math.max(1, Math.ceil(d.total / d.size)); $('#apage').textContent = `${d.page} / ${pages}`;
+  $('#aprev').disabled = d.page <= 1; $('#anext').disabled = d.page >= pages;
+  $('#atbody').innerHTML = d.accounts.length ? d.accounts.map(a => `<tr>
+    <td><b>${esc(a.name)}</b><div class="mono" style="color:var(--dim);font-size:11px">${a.id}</div></td>
+    <td>${a.banned ? `<span class="tag bad" title="${esc(a.banned.reason)}">封禁${a.banned.until ? '至 ' + new Date(a.banned.until).toLocaleDateString('zh-CN') : '（永久）'}</span>` : '<span class="tag ok">正常</span>'}${a.online ? `<span class="tag cy">在房间 ${a.online}</span>` : ''}</td>
+    <td>${fmtT(a.created).slice(0, 10)}</td><td title="${fmtT(a.lastLogin)}">${ago(a.lastLogin)}</td><td class="mono" style="color:var(--dim)">${esc(a.lastIp)}</td>
+    <td>${a.stats.cleared.length} / 5</td><td>${a.stats.kills}</td><td>${fmtDur(a.stats.playSecs)}</td><td>${a.stats.onlineGames}</td>
+    <td style="text-align:right;white-space:nowrap"><button class="sm" data-acct="${a.id}">详情</button> ${a.banned ? `<button class="sm" data-unban="${a.id}">解封</button>` : `<button class="sm danger" data-ban="${a.id}" data-name="${esc(a.name)}">封禁</button>`}</td></tr>`).join('')
+    : `<tr><td colspan="10" class="empty">${$('#aq').value ? '没有找到' : '还没有账号'}</td></tr>`;
+}
+$('#aq').oninput = () => { clearTimeout(aTimer); aTimer = setTimeout(() => { apage = 1; loadAccounts(); }, 300); };
+$('#af').onchange = $('#as').onchange = () => { apage = 1; loadAccounts(); };
+$('#aprev').onclick = () => { apage--; loadAccounts(); }; $('#anext').onclick = () => { apage++; loadAccounts(); };
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  try {
+    if (b.dataset.acct && !b.closest('#roomList')) showAccount(b.dataset.acct);
+    if (b.dataset.ban) banDialog(b.dataset.ban, b.dataset.name);
+    if (b.dataset.unban) { await api(`accounts/${b.dataset.unban}/unban`, { body: {} }); toast('已解封'); closeModal(); refresh(); }
+    if (b.dataset.reset) { if (!confirm('重置这个账号的密码？会生成一个新密码，他之前的登录全部失效。')) return; const r = await api(`accounts/${b.dataset.reset}/reset-password`, { body: {} }); openModal(`<h3>新密码</h3><p>把这个密码告诉玩家，让他登录后自己记住：</p><p class="mono" style="font-size:22px;color:var(--acc);user-select:all">${esc(r.password)}</p><div class="foot"><button onclick="closeModal()">关闭</button></div>`); }
+    if (b.dataset.del) { const n = prompt(`删除账号「${b.dataset.name}」后战绩和进度都没了，不能恢复。\n确认请输入账号名：`); if (n !== b.dataset.name) { if (n !== null) toast('名字不对，没有删除'); return; } await fetch('/admin/api/accounts/' + b.dataset.del, { method: 'DELETE', credentials: 'same-origin', headers: { 'x-admin': '1' } }).then(r => r.ok ? r : r.json().then(d => { throw new Error(d.error); })); toast('已删除'); closeModal(); refresh(); }
+  } catch (err) { toast('⚠ ' + err.message); }
+});
+async function showAccount(id) {
+  const { account: a, events } = await api('accounts/' + id);
+  const best = Object.entries(a.stats.best || {}).map(([k, v]) => `第 ${Number(k) + 1} 章 ${fmtDur(v)}`).join('，') || '—';
+  openModal(`<h3>${esc(a.name)} ${a.banned ? '<span class="tag bad">已封禁</span>' : ''}${a.online ? `<span class="tag cy">在房间 ${a.online}</span>` : ''}</h3>
+    <div class="kv"><span>ID</span><b class="mono">${a.id}</b><span>注册</span><b>${fmtT(a.created)}</b><span>最近登录</span><b>${fmtT(a.lastLogin)}（共 ${a.logins} 次）</b><span>最近 IP</span><b class="mono">${esc(a.lastIp)}</b>
+    <span>战役进度</span><b>${a.progress ? `解锁到第 ${a.progress.unlocked} 章 · ${({ easy: '简单', normal: '普通', hard: '困难' })[a.progress.difficulty] || a.progress.difficulty}` : '—'}</b>
+    <span>打通的章节</span><b>${a.stats.cleared.length ? a.stats.cleared.map(c => c + 1).join('、') : '—'}</b><span>打通次数</span><b>${a.stats.wins}（单机 ${a.stats.soloWins} · 联机 ${a.stats.onlineGames}）</b>
+    <span>击毁</span><b>${a.stats.kills}</b><span>游戏时长</span><b>${fmtDur(a.stats.playSecs)}</b><span>最快通关</span><b>${best}</b>
+    ${a.banned ? `<span>封禁原因</span><b style="color:#ffb3aa">${esc(a.banned.reason)}（${a.banned.until ? '到 ' + fmtT(a.banned.until) : '永久'}，${fmtT(a.banned.at)}）</b>` : ''}</div>
+    <h2 style="margin-top:16px">相关记录</h2><div style="max-height:180px;overflow:auto">${events.length ? events.slice().reverse().map(e => `<div class="ev" style="grid-template-columns:140px 1fr"><span class="t">${fmtT(e.t)}</span><span>${esc(e.text)}</span></div>`).join('') : '<div class="st">没有</div>'}</div>
+    <div class="foot">${a.banned ? `<button data-unban="${a.id}">解封</button>` : `<button class="danger" data-ban="${a.id}" data-name="${esc(a.name)}">封禁</button>`}<button data-reset="${a.id}">重置密码</button><button class="danger" data-del="${a.id}" data-name="${esc(a.name)}">删除账号</button><button onclick="closeModal()">关闭</button></div>`);
+}
+function banDialog(id, name) {
+  openModal(`<h3>封禁 ${esc(name)}</h3>
+    <div class="row"><label>时长</label><select id="bh"><option value="1">1 小时</option><option value="24">1 天</option><option value="168" selected>7 天</option><option value="720">30 天</option><option value="0">永久</option></select></div>
+    <div class="row"><label>原因</label><input id="br" style="flex:1" maxlength="100" placeholder="会显示给玩家，例如：恶意挂机"></div>
+    <p class="st">封禁后：他马上被踢出所在的房间，所有登录失效，不能登录、不能联机。</p>
+    <div class="foot"><button onclick="closeModal()">取消</button><button class="pri" id="bok">封禁</button></div>`);
+  $('#bok').onclick = async () => { try { await api(`accounts/${id}/ban`, { body: { hours: Number($('#bh').value), reason: $('#br').value } }); toast('已封禁'); closeModal(); refresh(); } catch (e) { toast('⚠ ' + e.message); } };
+}
+function openModal(html) { $('#modalBody').innerHTML = html; $('#modal').classList.add('on'); }
+function closeModal() { $('#modal').classList.remove('on'); }
+$('#modal').onclick = (e) => { if (e.target.id === 'modal') closeModal(); };
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
+// ---------- 设置 ----------
+async function loadSettings() {
+  const o = await api('overview'), s = o.settings;
+  $('#sMax').value = s.maxRooms; $('#sMaxHint').textContent = `这台服务器 ${(o.mem.totalMB / 1024).toFixed(1)} GB 内存，建议不超过 ${Math.max(1, Math.floor((o.mem.totalMB - 600) / 250))} 个`;
+  $('#sGuest').checked = s.allowGuestsOnline; $('#sReg').checked = s.allowRegister; $('#sMaint').checked = s.maintenance; $('#sNotice').value = s.notice || '';
+}
+$('#sSave').onclick = async () => {
+  try { await api('settings', { method: 'PUT', body: { maxRooms: Number($('#sMax').value), allowGuestsOnline: $('#sGuest').checked, allowRegister: $('#sReg').checked, maintenance: $('#sMaint').checked, notice: $('#sNotice').value.trim() } }); $('#sMsg').textContent = '已保存 ✓'; setTimeout(() => $('#sMsg').textContent = '', 2500); }
+  catch (e) { $('#sMsg').textContent = '⚠ ' + e.message; }
+};
+$('#pSave').onclick = async () => {
+  try { await api('password', { body: { old: $('#pOld').value, pass: $('#pNew').value } }); toast('密码已修改，请重新登录'); showLogin(); }
+  catch (e) { $('#pMsg').textContent = '⚠ ' + e.message; }
+};
+// ---------- 操作记录 ----------
+const EVN = { register: '注册', login: '登录', loginFail: '登录失败', ban: '封禁', unban: '解封', kick: '踢人', announce: '公告', roomCreate: '创建房间', roomClose: '关闭房间', settings: '设置', admin: '管理员', adminFail: '后台登录失败', delete: '删除账号', resetPass: '重置密码' };
+async function loadEvents() {
+  const { events } = await api('events?type=' + encodeURIComponent($('#et').value));
+  $('#evList').innerHTML = events.length ? events.map(e => `<div class="ev"><span class="t">${fmtT(e.t)}</span><span><span class="tag ${/fail|ban|delete|kick/i.test(e.type) ? 'bad' : ''}">${EVN[e.type] || esc(e.type)}</span></span><span>${esc(e.text)}</span><span class="ip mono">${esc(e.ip || '')}</span></div>`).join('') : '<div class="empty">没有记录</div>';
+}
+$('#et').onchange = loadEvents; $('#eRefresh').onclick = loadEvents;
+// ---------- 启动：先看看是不是已经登录了 ----------
+api('overview').then(start).catch(showLogin);
+</script>
+</body>
+</html>

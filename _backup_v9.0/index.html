@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>PULSE STRIKE · 脉冲突击</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<div id="app"></div>
+<div id="vig"></div><div id="hurt"></div>
+
+<div class="hud" id="hud">
+  <div id="stats"></div>
+  <div id="obj"><span id="objW"></span>剩余目标<b id="objN">0</b></div>
+  <div id="banner"><b id="bannerT"></b><span id="bannerS"></span></div>
+  <div id="compass"></div>
+  <div id="objPanel"><em id="objTitle"></em><b id="objText"></b><div id="objProg"><span id="objProgT"></span><div id="objProgB"><u></u></div></div></div>
+  <div id="objMark"><i></i><b id="objMarkL"></b><span id="objMarkD"></span></div>
+  <div id="marks"></div>
+  <div id="intel"><em>新敌人情报</em><b></b><span></span></div>
+  <div id="mtags"></div>
+  <div id="team"></div>
+  <div id="usePrompt"><div id="useRing"></div><div><span id="useKey">按住 E</span><b id="useVerb"></b></div></div>
+  <div id="bossBar"><b id="bossName"></b><div id="bossHp"><u></u><i></i></div><div id="bossWarn"></div></div>
+  <div id="radio"><div id="radioFace"></div><div class="rt"><div><b id="radioName"></b><em id="radioTag"></em></div><p id="radioText"></p></div></div>
+  <div id="downed"><b>你倒下了</b><span id="downT"></span><div id="downB"><u></u></div></div>
+  <div id="pings"></div>
+  <div id="feed"></div>
+  <div id="xh"><i class="d"></i><i class="l"></i><i class="r"></i><i class="t"></i><i class="b"></i><i class="o"></i></div>
+  <div id="hm"><i style="transform:rotate(45deg)"></i><i style="transform:rotate(135deg)"></i><i style="transform:rotate(225deg)"></i><i style="transform:rotate(315deg)"></i></div>
+  <div id="killx"></div>
+  <div id="dmg"></div>
+  <div id="lockWarn"><div id="lockArrow"><i></i></div><b>⚠ 激光锁定 · 找掩体</b></div>
+  <div id="hint" class="shadowtxt">按 R 换弹</div>
+  <div id="hp" class="shadowtxt"><div id="hpNum">200<small>/ 200</small></div><div id="hpBar"></div></div>
+  <div id="tstat" class="shadowtxt">轨道炮台<div class="bar"><u class="tt"></u></div><div class="bar"><u class="th"></u></div></div>
+  <div id="ult" class="shadowtxt"><div id="ultRing"></div><div id="ultPct">0%</div><div id="ultName">轨道炮台</div></div>
+  <div id="ammo" class="shadowtxt"><div id="wslots"></div><div id="ammoNum"><span>30</span><small>/ 30</small></div><div id="wName">PR-7</div><div id="reloadBar"><u></u></div></div>
+</div>
+
+<div id="scope">
+  <div class="mask"></div>
+  <div class="reticle"><i class="h"></i><i class="v"></i><i class="c"></i></div>
+  <div id="scopeCharge"></div>
+  <div class="info">测距 <span id="scopeRange">---</span><br>伤害 <b id="scopeDmg">70</b></div>
+</div>
+
+<div id="touch">
+  <div id="joyZone"></div><div id="lookZone"></div>
+  <div id="joy"><div id="joyK"></div></div>
+  <div class="tb" id="bFire">开火</div><div class="tb" id="bFire2">开火</div>
+  <div class="tb" id="bJump">跳跃</div><div class="tb" id="bAds">瞄准</div>
+  <div class="tb" id="bReload">换弹</div><div class="tb" id="bSwap">切枪</div>
+  <div class="tb" id="bUlt">终极</div>
+  <div class="tb" id="bUse">互动</div>
+  <div class="tb" id="bPause">II</div>
+</div>
+
+<div class="ovl on" id="menu"><div class="panel">
+  <div class="logo">PULSE <span>STRIKE</span></div>
+  <div class="sub">脉冲突击 · v9 · 零点协议</div>
+  <div class="modes"><button class="modeTab on" data-mode="campaign">战役</button><button class="modeTab" data-mode="skirmish">遭遇战</button></div>
+  <div id="campPanel"><div class="maps" id="chapSel"></div><div class="qsel diff">难度 <span id="diffSel"></span></div></div>
+  <div id="skirPanel" style="display:none"><div class="maps" id="mapSel"></div></div>
+  <button class="btn" id="startBtn">开始战斗</button>
+  <div class="qsel">画质 <button data-q="low">低</button><button data-q="mid">中</button><button data-q="high">高</button></div>
+  <div class="keys" id="keysDesk">
+    <b>W</b><b>A</b><b>S</b><b>D</b> 移动　<b>空格</b> 跳跃　<b>左键</b> 开火　<b>右键</b> 瞄准（狙击枪开镜蓄力）<br>
+    <b>R</b> 换弹　<b>1</b>~<b>4</b> / <b>滚轮</b> 切枪　<b>Q</b> 终极技能：轨道炮台 <b>M</b> 配乐开关　<b>Esc</b> 暂停<br>
+    敌人：守卫机兵 · 重甲盾兵（正面有能量盾，绕后打背部核心）· 侦察无人机（红色激光锁定时快躲到掩体后）<br>
+    战役：<b>E</b> 按住互动（骇入 / 拆除 / 扶起队友）　<b>回车</b> 跳过台词　队友会自动跟随、开火、放技能
+  </div>
+  <div class="keys" id="keysTouch" style="display:none">
+    左侧拖动：移动　右侧滑动：转视角　按住「开火」时也可滑动瞄准<br>
+    「切枪」循环 4 把武器　「终极」部署轨道炮台（充满后发光）<br>
+    无人机红色激光锁定时，躲到掩体后即可躲开
+  </div>
+</div></div>
+
+<div class="ovl" id="pause"><div class="panel">
+  <div class="logo">已<span>暂停</span></div><div class="sub">PAUSED</div>
+  <button class="btn" id="resumeBtn">继续</button><button class="btn ghost" id="restartBtn2">重新开始</button><button class="btn ghost" id="menuBtn2">返回菜单</button>
+  <div class="qsel">画质 <button data-q="low">低</button><button data-q="mid">中</button><button data-q="high">高</button></div>
+</div></div>
+
+<div class="ovl" id="over"><div class="panel">
+  <div class="logo" id="overTitle">胜利</div><div class="sub" id="overSub">VICTORY</div>
+  <div class="res" id="overRes"></div>
+  <button class="btn" id="nextBtn">下一章</button><button class="btn" id="retryBtn">从存档点继续</button><button class="btn" id="againBtn">再来一局</button><button class="btn ghost" id="menuBtn">换地图</button>
+</div></div>
+
+<div id="cine"><i class="t"></i><i class="b"></i><span>空格 / 点击 跳过</span></div>
+<div id="rotate"><div class="ph"></div>请将设备横屏游玩</div>
+<div id="loading">LOADING…</div>
+<div id="errbox"></div>
+<script>
+// 错误上报浮层：加载失败、运行时异常、着色器编译失败都会显示在左下角（可截图反馈）
+window.__report = function (msg) {
+  var b = document.getElementById('errbox'); if (!b) return;
+  b.style.display = 'block'; if (b.childNodes.length > 6) b.removeChild(b.firstChild);
+  var d = document.createElement('div'); d.textContent = '⚠ ' + msg; b.appendChild(d);
+};
+addEventListener('error', function (e) {
+  var l = document.getElementById('loading');
+  if (l && l.style.display !== 'none') l.textContent = '加载失败：' + (e.message || '资源加载失败');
+  window.__report((e.message || '资源加载失败') + (e.lineno ? ' @行' + e.lineno : '') + (e.filename ? ' ' + String(e.filename).split('/').pop() : ''));
+}, true);
+addEventListener('unhandledrejection', function (e) { window.__report('Promise: ' + (e.reason && (e.reason.message || e.reason))); });
+</script>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

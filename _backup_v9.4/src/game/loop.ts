@@ -1,0 +1,58 @@
+// 游戏模拟的「一步」与「一帧」：浏览器（main.ts）和服务器（server/）共用同一份代码，保证两边规则完全一致
+// 这里不碰渲染：相机更新留在这里，是因为开火用的是相机的位置和朝向（不是画面效果）；曳光 / 粒子在服务器上是空函数
+import { game, ult, addUlt } from './state';
+import { updatePlayer, updateRegen } from './player';
+import { updateCamera } from './camera';
+import { updatePickups } from './pickups';
+import { updateSpawner } from './spawner';
+import { currentMap } from './maploader';
+import { updateActorBuffs } from './actors';
+import { ws, updateWeapon } from '../weapons/system';
+import { updateEnemies, updateWrecks } from '../enemies/manager';
+import { updateOrbs } from '../enemies/common';
+import { updateMovers } from '../world/movers';
+import { updateTurret } from '../ultimate/turret';
+import { updateCampaign } from '../campaign/runner';
+import { campaign } from '../campaign/state';
+import { updateMates, poseMates } from '../allies/mates';
+import { sim, realNow } from '../core/simclock';
+import { cine, updateCutscene } from '../campaign/cutscene';
+import { updateAbilities } from '../heroes/abilities';
+import { updateRemotes } from '../heroes/control/remote';
+import { updateParticles, updateTracers } from '../fx/effects';
+
+/** 一步游戏模拟（只在游玩状态下调用） */
+export function playStep(dt: number) {
+  sim.tick(dt);
+  sim.before?.(dt);   // 自动测试员：设置这一步的输入与瞄准
+  const map = currentMap.def!;
+  addUlt(ult.passive * dt);
+  map.preUpdate?.(dt);   // 分区流式加载：先换区，再让任何东西移动
+  updateMovers(dt);   // 最先更新：玩家 / 敌人 / 队友移动时用的是平台本帧的位置
+  updateActorBuffs(dt);   // 临时护甲倒计时
+  updateAbilities(dt);   // 英雄技能：要在玩家移动之前（冲刺 / 盾冲 / 钩索接管移动，举盾减速并禁止开火）
+  updatePlayer(dt, ws.ads); updateRemotes(dt);   // 远端角色：按收到的输入指令走一步，同一套物理
+  updateWeapon(dt); updateEnemies(dt); updateOrbs(dt); updateTurret(dt);
+  if (campaign.active) { updateMates(dt); updateCampaign(dt); }
+  updateSpawner(dt); updatePickups(dt); updateRegen(dt);
+}
+
+/**
+ * 一帧的模拟部分：过场镜头 / 游玩（自动测试加速时一帧里跑多步）/ 菜单与结算。返回这一帧跑了几步
+ * 每步之后更新相机：开火用的是相机朝向
+ */
+export function stepFrame(dt: number, r0 = realNow()) {
+  let steps = 0;
+  if (game.mode === 'play' && cine.active) {
+    // 过场镜头：游戏模拟暂停，只更新镜头、字幕和敌人的姿态（Boss 在过场里不出招）
+    sim.tick(dt); updateCutscene(dt); updateEnemies(dt); poseMates(dt); steps = 1;
+  } else if (game.mode === 'play') {
+    for (;;) {
+      playStep(dt); steps++;
+      if (steps >= sim.speed || game.mode !== 'play' || cine.active || realNow() - r0 > sim.budgetMs) break;
+      updateCamera(dt); updateTracers(dt); updateParticles(dt);
+    }
+  } else { sim.tick(dt); updateWrecks(dt); }
+  updateTracers(dt); if (!cine.active) updateCamera(dt);
+  return steps;
+}

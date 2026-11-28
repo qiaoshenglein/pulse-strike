@@ -1,0 +1,10 @@
+{
+  "producer_thread_id": "a9720336-1f64-4135-b07e-a00ed6e47e02",
+  "documentId": "5940dc83-910e-45c4-834e-7d9f25aea4e1",
+  "spaceId": "personal-0d2d7d5c18f2dd3f3175553c9fee6aad8f41d3f7d12e2fef752dca14528a6b0c",
+  "documentType": "ARTIFACT",
+  "syncedName": "crawler.ts",
+  "lastSyncedHash": "8c523d51ae44f98d2cb9360d7eb23c7a7a3405c3061966b6842ee29501fe7c15",
+  "lastSyncedAt": "2026-11-27T04:55:50.611259+00:00",
+  "projectionLastOutcome": "success"
+}

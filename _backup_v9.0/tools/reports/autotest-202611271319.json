@@ -1,0 +1,84 @@
+{
+  "started": "2026/11/27 21:17:38",
+  "finished": "2026/11/27 21:19:23",
+  "opts": {
+    "chapters": [
+      5
+    ],
+    "speed": 8,
+    "mode": "human",
+    "difficulty": "normal",
+    "render": false,
+    "mute": true,
+    "skipDialogue": true,
+    "maxMinutes": 60,
+    "stepTimeout": 300,
+    "maxRetries": 8
+  },
+  "chapters": [
+    {
+      "n": 5,
+      "title": "零点",
+      "result": "win",
+      "gameSec": 244,
+      "realSec": 105,
+      "retries": 0,
+      "downs": 0,
+      "dmgTaken": 609,
+      "kills": 17,
+      "acc": 98,
+      "stuck": 0,
+      "assists": 0,
+      "steps": [
+        {
+          "n": 1,
+          "text": "击败织机·主宰",
+          "type": "boss",
+          "sec": 72,
+          "retries": 0,
+          "downs": 0,
+          "dmg": 0,
+          "kills": 8,
+          "stuck": 0,
+          "assists": []
+        },
+        {
+          "n": 2,
+          "text": "织机·主宰 · 织网",
+          "type": "boss",
+          "sec": 110,
+          "retries": 0,
+          "downs": 0,
+          "dmg": 581,
+          "kills": 8,
+          "stuck": 0,
+          "assists": []
+        },
+        {
+          "n": 3,
+          "text": "织机·主宰 · 零点",
+          "type": "boss",
+          "sec": 62,
+          "retries": 0,
+          "downs": 0,
+          "dmg": 28,
+          "kills": 1,
+          "stuck": 0,
+          "assists": []
+        }
+      ],
+      "stream": null,
+      "notes": []
+    }
+  ],
+  "errors": [],
+  "frame": {
+    "realMsP50": 3.6,
+    "realMsP95": 9.7,
+    "stepsPerFrame": 8,
+    "gameSpeed": 2.3
+  },
+  "ok": true,
+  "done": true,
+  "markdown": "# 自动测试报告\n\n- 时间：2026/11/27 21:17:38 → 2026/11/27 21:19:23\n- 设置：第 5 章 · 类人模式（有反应时间与瞄准误差） · 难度 normal · 加速 ×8 · 不渲染\n- 实际加速：游戏时间 / 真实时间 = ×2.3（每帧平均 8 步模拟，真实帧时间 P50 3.6ms / P95 9.7ms）\n- 结论：全部通过，没有运行错误\n\n| 章 | 结果 | 游戏时间 | 读档 | 倒地 | 承伤 | 击杀 | 命中率 | 卡住 | 协助 | 流式加载（最长一次 / 最重一帧） |\n|---|---|---|---|---|---|---|---|---|---|---|\n| 5 零点 | ✅ 通过 | 4:04 | 0 | 0 | 609 | 17 | 98% | 0 | 0 | — |\n\n## 第 5 章 零点：✅ 通过\n\n| 步 | 目标 | 类型 | 用时 | 读档 | 倒地 | 承伤 | 击杀 | 卡住 | 协助 |\n|---|---|---|---|---|---|---|---|---|---|\n| 1 | 击败织机·主宰 | boss | 1:12 | 0 | 0 | 0 | 8 | 0 |  |\n| 2 | 织机·主宰 · 织网 | boss | 1:50 | 0 | 0 | 581 | 8 | 0 |  |\n| 3 | 织机·主宰 · 零点 | boss | 1:02 | 0 | 0 | 28 | 1 | 0 |  |\n\n说明：「协助」表示同一步超过时限后测试员传送到目标或清掉了剩余敌人，通常意味着寻路卡住或敌人刷在了走不到的地方，值得检查。「卡住」是测试员原地挪不动、改道的次数。"
+}
