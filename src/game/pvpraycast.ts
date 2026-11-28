@@ -4,20 +4,31 @@ import { V3, clamp, type Vec3 } from '../core/util';
 import { remotes, type RemoteActor } from '../heroes/control/remote';
 import { targetable } from './actors';
 
-const _ab = new V3(), _oa = new V3(), _p = new V3(), _op = new V3(), _cr = new V3(), _A = new V3(), _B = new V3();
-/** 射线 [0,maxT](起点 o,单位方向 d)与胶囊中轴线段 A→B 的最近距离;返回命中点在射线上的参数 t、距离、以及
- *  命中点在 A→B 上的比例 s(s 接近 1 代表打在角色头部附近) */
+const _ab = new V3(), _r = new V3(), _p = new V3(), _cr = new V3(), _A = new V3(), _B = new V3();
+/**
+ * 射线 [0,maxT](起点 o,单位方向 d)与胶囊中轴线段 A→B 的最近距离。
+ * 标准的两线段最近点算法(Ericson《Real-Time Collision Detection》ClosestPtSegmentSegment),
+ * 这里把"线段1"换成了射线——它的方向向量 d 本身就是单位长度,所以它的参数可以直接当成"沿射线走的距离"
+ * 使用,因此要把这个参数的裁剪范围从算法原本的 [0,1] 换成 [0,maxT];胶囊轴这一侧(线段2)的参数仍然是
+ * 标准的 [0,1]。两段的裁剪范围不一样是这里和教科书写法唯一的差别,公式本身一个符号都不能错。
+ * 返回命中点在射线上的参数 t(也就是沿射线的实际距离)、两点间的距离,以及命中点在 A→B 上的比例 s
+ * (s 接近 1 代表打在角色头部附近)。
+ */
 function raySegDist(o: Vec3, d: Vec3, maxT: number, A: Vec3, B: Vec3) {
-  _ab.subVectors(B, A);
-  const abLen2 = Math.max(1e-6, _ab.lengthSq());
-  _oa.subVectors(o, A);
-  const dDotAb = d.dot(_ab), oaDotAb = _oa.dot(_ab), oaDotD = _oa.dot(d);
-  const denom = abLen2 - dDotAb * dDotAb;
-  const s = clamp(denom > 1e-9 ? (dDotAb * oaDotD - oaDotAb) / denom : 0, 0, 1);
-  _p.copy(A).addScaledVector(_ab, s);                 // 胶囊轴上的最近点
-  _op.subVectors(_p, o);
-  const t = clamp(_op.dot(d), 0, maxT);                // 把这一点投影回射线,得到射线上的参数 t
-  _cr.copy(o).addScaledVector(d, t);
+  _ab.subVectors(B, A);                        // d2(胶囊轴方向,非单位向量,长度就是胶囊轴长)
+  const e = Math.max(1e-9, _ab.lengthSq());    // Dot(d2,d2)
+  _r.subVectors(o, A);                         // r = p1 - p2 = o - A
+  const f = _ab.dot(_r);                       // Dot(d2, r)
+  const c = d.dot(_r);                         // Dot(d1, r);d1=d 是单位向量,Dot(d1,d1)=1
+  const b = d.dot(_ab);                        // Dot(d1, d2)
+  const denom = e - b * b;                     // a*e - b*b,a=1
+  let t: number, s: number;
+  t = denom > 1e-9 ? clamp((b * f - c * e) / denom, 0, maxT) : 0;
+  s = (b * t + f) / e;
+  if (s < 0) { s = 0; t = clamp(-c, 0, maxT); }          // a=1,所以 -c/a = -c
+  else if (s > 1) { s = 1; t = clamp(b - c, 0, maxT); }  // (b*1-c)/a = b-c
+  _p.copy(A).addScaledVector(_ab, s);          // 胶囊轴上的最近点
+  _cr.copy(o).addScaledVector(d, t);           // 射线上的最近点
   return { dist: _cr.distanceTo(_p), t, s };
 }
 

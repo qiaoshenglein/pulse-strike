@@ -12,7 +12,7 @@ import { cycleSpectate } from '../game/camera';
 const SENS = 0.0022, TOUCH_SENS = 0.0058;
 export const lock = { noLock: false, everLocked: false };
 /** 联机聊天（v9.10，net/chat.ts 设置）：聊天框开着时，鼠标解锁（按了 Esc）只是关掉聊天框，不暂停 */
-export const inputHooks = { chatOpen: () => false, closeChat: () => {} };
+export const inputHooks = { chatOpen: () => false, closeChat: () => {}, scoreboard: (_show: boolean) => {} };
 /** 开镜变焦时按视场角缩放灵敏度，放大后准星移动幅度保持一致 */
 const zoomK = () => Math.tan(camera.fov * DEG / 2) / Math.tan(BASE_FOV * DEG / 2);
 function look(dx: number, dy: number, s: number) {
@@ -35,11 +35,13 @@ export function initInput() {
     if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && !rep) useMobility();
     if (e.code === 'KeyF' && !rep) tacticalDown();
     if (e.code === 'Enter') skipLine();
-    if (e.code === 'KeyP' || (lock.noLock && e.code === 'Escape')) hooks.pause();
+    if (e.code === 'KeyP') hooks.pause();
+    if (e.code === 'Escape') { e.preventDefault(); if (inputHooks.chatOpen()) inputHooks.closeChat(); else hooks.pause(); }
+    if (e.code === 'Tab' && !rep) { e.preventDefault(); inputHooks.scoreboard(true); }
     if (e.code === 'Space') { e.preventDefault(); if (player.spectating && !rep) cycleSpectate(); }
   });
-  addEventListener('keyup', (e) => { input.keys[e.code] = false; if (e.code === 'KeyF') tacticalUp(); });
-  addEventListener('blur', () => { for (const k in input.keys) input.keys[k] = false; tacticalUp(); });
+  addEventListener('keyup', (e) => { input.keys[e.code] = false; if (e.code === 'KeyF') tacticalUp(); if (e.code === 'Tab') inputHooks.scoreboard(false); });
+  addEventListener('blur', () => { for (const k in input.keys) input.keys[k] = false; tacticalUp(); inputHooks.scoreboard(false); });
   addEventListener('mousemove', (e) => { if (game.mode === 'play' && !IS_TOUCH && (document.pointerLockElement || lock.noLock)) look(e.movementX || 0, e.movementY || 0, SENS); });
   renderer.domElement.addEventListener('mousedown', (e) => {
     if (game.mode !== 'play' || IS_TOUCH) return;

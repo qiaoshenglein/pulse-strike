@@ -61,6 +61,22 @@ function clientStep(dt: number) {
  * 一帧的模拟部分：过场镜头 / 游玩（自动测试加速时一帧里跑多步）/ 菜单与结算。返回这一帧跑了几步
  * 每步之后更新相机：开火用的是相机朝向
  */
+/**
+ * 在线模式下暂停时：别的玩家、敌人、电梯继续按服务器快照摆出来（屏幕不会冻结，看起来对局仍在进行），
+ * 只挂起"我自己"这一侧的输入模拟和开火——毕竟联机对局是权威服务器在跑，没法真的为所有人暂停。
+ */
+function pausedNetStep(dt: number) {
+  sim.tick(dt);
+  currentMap.def!.preUpdate?.(dt);
+  netHooks.clientPre?.(dt);
+  updateEnemies(dt); updateOrbs(dt); updateTurret(dt);
+  netHooks.clientPost?.(dt);
+}
+
+/**
+ * 一帧的模拟部分：过场镜头 / 游玩（自动测试加速时一帧里跑多步）/ 菜单与结算。返回这一帧跑了几步
+ * 每步之后更新相机：开火用的是相机朝向
+ */
 export function stepFrame(dt: number, r0 = realNow()) {
   let steps = 0;
   if (game.mode === 'play' && cine.active) {
@@ -72,7 +88,8 @@ export function stepFrame(dt: number, r0 = realNow()) {
       if (steps >= sim.speed || game.mode !== 'play' || cine.active || realNow() - r0 > sim.budgetMs) break;
       updateCamera(dt); updateTracers(dt); updateParticles(dt);
     }
-  } else { sim.tick(dt); updateWrecks(dt); }
+  } else if (game.mode === 'pause' && net.role === 'client') { pausedNetStep(dt); steps = 1; }
+  else { sim.tick(dt); updateWrecks(dt); }
   updateTracers(dt); if (!cine.active) updateCamera(dt);
   return steps;
 }

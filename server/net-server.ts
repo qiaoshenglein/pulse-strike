@@ -747,13 +747,15 @@ function sendSnaps() {
   if (buffs.weakUntil > pnow) G.wk = rd((buffs.weakUntil - pnow) / 1000, 10);
   const CP = campaignWire();
   const M: WireMover[] = movers.map(m => [moverKey(m), rd(m.pos.x, 1000), rd(m.pos.y, 1000), rd(m.pos.z, 1000), m.at]);
+  // PVP：把实时比分一起发给所有人，客户端不用自己拼事件历史，断线重连/后进房间的人也能立刻看到正确比分
+  const PVP: [number, number, number][] | undefined = r.pvp ? [...pvpState.scores.entries()].map(([slot, s]) => [slot, s.kills, s.deaths]) : undefined;
   const numeric = snapN++ % 4 === 0, alive = new Set(live.map(e => e.nid));
   for (const c of clientsOf(r)) {
     if (!c.conn) continue;
     if (numeric) c.enc.retain(alive);
     const E = base.map((b, i) => { const x = b.slice() as WireEnemy; const nid = live[i].nid; x[12] = c.enc.diff(nid, live[i].ai, actorKey, numeric, (snapN + nid) % 20 === 0); return x; });
     const x = c.ctx, me = x ? { u: Math.round(x.ult.charge), en: Math.round(x.st.energy), br: rd(x.st.brokenT), ut: rd(x.st.ultT) } : undefined;
-    sendTo(c, { t: 'snap', st, ack: c.ack, a: A, e: E, m: M, mode: game.mode, me, g: G, cp: CP }, true);
+    sendTo(c, { t: 'snap', st, ack: c.ack, a: A, e: E, m: M, mode: game.mode, me, g: G, cp: CP, pvp: PVP }, true);
     const nowMs = realNow(); c.snaps++; if (c.lastSnapAt) c.snapGapMax = Math.max(c.snapGapMax, nowMs - c.lastSnapAt); c.lastSnapAt = nowMs;
     if (c.ws) c.bufMax = Math.max(c.bufMax, c.ws.bufferedAmount);
   }

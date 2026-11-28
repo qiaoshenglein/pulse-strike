@@ -9,12 +9,12 @@ import { HEROES, HERO_IDS, heroesForChapter, type HeroId } from '../heroes/defs'
 import { sim } from '../core/simclock';
 import { net } from './state';
 import { DEFAULT_PORT, MAX_PLAYERS } from './proto';
-import { nc, netStats, connect, disconnect, lobbySet, requestStart, isHost, remoteViews, resetNetStats, enemyViews, netSkip, tickOverlay } from './client';
+import { nc, netStats, connect, disconnect, lobbySet, requestStart, isHost, remoteViews, resetNetStats, enemyViews, netSkip, tickOverlay, scoreboardRows } from './client';
 import { cine } from '../campaign/cutscene';
 import { netHooks } from './state';
 import { runnerState as R, objInfo } from '../campaign/runner';
 import { startBot, stopBot, botStats } from './bot';
-import { lock, lockPointer } from '../ui/input';
+import { lock, lockPointer, inputHooks } from '../ui/input';
 import { IS_TOUCH } from '../core/env';
 import { account, loggedIn, onAccountChange, serverWsUrl, apiBase } from './account';
 import { menu, showScreen } from '../ui/menu';
@@ -32,7 +32,23 @@ let saved: { url?: string; name?: string } = {};
 try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { /* 忽略 */ }
 
 let panel: HTMLDivElement, lobbyEl: HTMLDivElement, msgEl: HTMLDivElement, formEl: HTMLDivElement, hud: HTMLDivElement;
+let scoreboardEl: HTMLDivElement, pauseInfoEl: HTMLDivElement, scoreboardHeld = false;
 let active = false;
+/** 战绩板内容（Tab 悬浮层、暂停面板共用这一份渲染）：没联机时返回空字符串 */
+function scoreboardHtml(): string {
+  const rows = scoreboardRows(); if (!rows.length) return '';
+  const pvp = net.pvp;
+  const cell = (html: string, grow = 1) => `<div style="flex:${grow};padding:2px 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${html}</div>`;
+  const head = `<div style="display:flex;font-size:12px;opacity:.6;letter-spacing:1px;border-bottom:1px solid rgba(255,255,255,.18);padding-bottom:5px;margin-bottom:4px">`
+    + cell('玩家', 2) + cell('英雄') + cell('生命') + (pvp ? cell('击杀') + cell('死亡') : '') + `</div>`;
+  const body = rows.map(r => `<div style="display:flex;align-items:center;padding:3px 0;${r.me ? 'background:rgba(88,243,255,.12)' : ''}">`
+    + cell(`${r.host ? '★ ' : ''}${esc(r.name)}${r.conn ? '' : ' <span style="color:#ff8a7a">(断线)</span>'}`, 2)
+    + cell(`<span style="color:${HEROES[r.hero].color}">${HEROES[r.hero].name}</span>`)
+    + cell(`${Math.max(0, Math.ceil(r.hp))}/${r.maxHp || 0}`)
+    + (pvp ? cell(String(r.kills)) + cell(String(r.deaths)) : '')
+    + `</div>`).join('');
+  return `<div style="font:15px/1.5 Rajdhani,'Microsoft YaHei',sans-serif;color:#cfe8ff;min-width:300px"><div style="font-size:13px;letter-spacing:2px;opacity:.75;margin-bottom:6px">${pvp ? '战绩 · PVP' : '战绩'}</div>${head}${body}</div>`;
+}
 
 export function initNetUi() {
   panel = document.createElement('div'); panel.id = 'netPanel';
@@ -63,6 +79,17 @@ export function initNetUi() {
   hud = document.createElement('div'); hud.id = 'netHud';
   hud.style.cssText = 'position:fixed;right:10px;top:46px;z-index:40;padding:4px 10px;background:rgba(8,14,24,.6);color:#cfe8ff;font:12px/1.5 Rajdhani,"Microsoft YaHei",sans-serif;border-left:2px solid #58f3ff;pointer-events:none;display:none;white-space:pre';
   document.body.appendChild(hud);
+  // 战绩板（v9.11）：按住 Tab 悬浮显示；在线模式暂停时直接嵌进暂停面板里，不用额外弹一层
+  scoreboardEl = document.createElement('div'); scoreboardEl.id = 'scoreboard';
+  scoreboardEl.style.cssText = 'position:fixed;top:70px;left:50%;transform:translateX(-50%);z-index:36;padding:12px 18px;background:rgba(8,14,24,.85);border:1px solid rgba(88,243,255,.35);display:none;pointer-events:none';
+  document.body.appendChild(scoreboardEl);
+  pauseInfoEl = document.createElement('div'); pauseInfoEl.id = 'pauseNetInfo'; pauseInfoEl.style.cssText = 'margin-top:16px;text-align:left';
+  document.querySelector('#pause .panel')?.appendChild(pauseInfoEl);
+  inputHooks.scoreboard = (show) => {
+    scoreboardHeld = show && net.role === 'client' && game.mode === 'play';
+    scoreboardEl.style.display = scoreboardHeld ? 'block' : 'none';
+    if (scoreboardHeld) scoreboardEl.innerHTML = scoreboardHtml();
+  };
 
   // 开局消息是异步到的（不在点击里），浏览器不让那时锁鼠标：进游戏后点一下画面再锁
   document.addEventListener('mousedown', () => { if (net.role === 'client' && game.mode === 'play' && !document.pointerLockElement && !IS_TOUCH && !auto.on) { lock.noLock = false; lockPointer(); } }, true);
@@ -177,6 +204,11 @@ function tick() {
     hud.textContent = `联机 · 房间 ${L?.room || '—'} · ${n} 人 · 延迟 ${Math.round(S.rtt)}ms${age > 1500 ? ' · ⚠ 服务器没有响应' : ''}${!document.pointerLockElement && !IS_TOUCH && !auto.on && game.mode === 'play' ? ' · 点一下画面锁定鼠标' : ''}${IS_TOUCH ? '' : ' · T 聊天'}\n`
       + (L?.players.map(p => `${p.slot === nc.slot ? '▸ ' : '  '}${p.name}（${HEROES[p.hero].name}）${p.conn ? '' : ' 断线'}`).join('\n') || '');
   } else hud.style.display = 'none';
+  // 战绩板：按住 Tab 悬浮刷新；在线模式暂停时不冻结画面，顺手把战绩嵌进暂停面板里显示
+  if (net.role === 'client' && game.mode !== 'menu') {
+    if (game.mode === 'pause') pauseInfoEl.innerHTML = scoreboardHtml();
+    else { pauseInfoEl.innerHTML = ''; if (scoreboardHeld) scoreboardEl.innerHTML = scoreboardHtml(); }
+  } else { pauseInfoEl.innerHTML = ''; if (scoreboardHeld) { scoreboardHeld = false; scoreboardEl.style.display = 'none'; } }
 }
 
 function statsSnapshot() {

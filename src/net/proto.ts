@@ -70,7 +70,7 @@ export type S2C =
   | { t: 'start'; gid: number; chapter: number; diff: Difficulty; players: { slot: number; name: string; hero: HeroId }[]; mapEvents: string[] }
   | { t: 'snap'; st: number; ack: number; a: WireActor[]; e: WireEnemy[]; m: WireMover[]; mode: string;
       me?: { u: number; en: number; br: number; ut: number };   // 只给收件人自己的：终极充能、屏障能量、屏障恢复倒计时、持续型终极剩余
-      g?: Gear; cp?: CampWire | null }
+      g?: Gear; cp?: CampWire | null; pvp?: [number, number, number][] }   // PVP：[座位号, 击杀, 死亡][]，只在 PVP 房间里有
   | { t: 'ev'; l: NetEv[] }
   | { t: 'mapev'; name: string }
   | { t: 'pong'; c: number; st: number }

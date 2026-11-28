@@ -3,7 +3,7 @@
 //            和本地记录的位置差超过 5 厘米就从服务器的位置开始重放 N 之后的指令（校正）
 //   别的玩家、AI 队友、敌人、电梯：显示「服务器时刻 − 100ms」的状态，在两个快照之间插值
 //   敌人：本地也跑同样的 AI（只为了动画、预警、开火节奏），AI 状态每个快照被服务器覆盖；扣血、生成、击毁只听服务器的
-import { V3, wrapAngle } from '../core/util';
+import { V3, wrapAngle, rand } from '../core/util';
 import { player, game, hooks, ult, buffs } from '../game/state';
 import { stepPlayerCmd, makeCmd, type MoveCmd } from '../game/player';
 import { actors, chestOf, type Actor } from '../game/actors';
@@ -31,7 +31,9 @@ import { throwGrenade, resurrectFx, barrierPuppet, barrierFollow, domePuppet, be
 import { turretPuppet, resetTurret } from '../ultimate/turret';
 import { beam, beamPuppet } from '../weapons/beam';
 import { ws } from '../weapons/system';
-import { hurtFx } from '../game/player';
+import { WEAPONS } from '../weapons/defs';
+import { hurtFx, panOf, volOf } from '../game/player';
+import { emit } from '../fx/effects';
 import { resetEnemies } from '../enemies/manager';
 import { resetOrbs } from '../enemies/common';
 import { vmScene } from '../core/render';
@@ -150,7 +152,9 @@ function onMsg(m: S2C) {
 
 // ---------- 开局 / 结束 ----------
 const saved = { hero: 'spark' as HeroId, force: false, chapter: 0, diff: campaign.difficulty };
-const remoteRecs = new Map<string, { a: RemoteActor; buf: Interp; last: WireActor | null }>();
+const remoteRecs = new Map<string, { a: RemoteActor; buf: Interp; last: WireActor | null; shotSeen: number | null }>();
+/** PVP：服务器每个快照一起发来的实时比分（slot -> 击杀/死亡），断线重连/后进房间的人也能立刻看到 */
+const pvpScores = new Map<number, { kills: number; deaths: number }>();
 const mateRecs = new Map<string, { buf: Interp; last: WireActor }>();
 const enemyRecs = new Map<number, { e: Enemy; buf: Interp; tx: number; ty: number; tz: number; tyaw: number }>();
 const moverRecs = new Map<string, { buf: Interp; at: number }>();
@@ -166,7 +170,7 @@ function beginGame(m: Extract<S2C, { t: 'start' }>) {
   for (const p of m.players) {
     if (p.slot === nc.slot) continue;
     const a = new RemoteActor(p.hero, p.slot, p.name); a.slot = p.slot; a.puppet = true; addRemote(a);
-    remoteRecs.set('p' + p.slot, { a, buf: new Interp(8, [6]), last: null });
+    remoteRecs.set('p' + p.slot, { a, buf: new Interp(8, [6]), last: null, shotSeen: null });
   }
   player.name = me.name;
   netHooks.prepCmd = prepCmd; netHooks.afterPlayer = afterPlayer; netHooks.clientPre = clientPre; netHooks.clientPost = clientPost;
@@ -201,7 +205,7 @@ export function endNetGame() {
   enemyNet.pre = null; enemyNet.post = null;
   net.role = 'off'; net.pvp = false; hits.length = 0; castQueue.length = 0;
   player.downed = false; player.spectating = false; document.body.classList.remove('downed', 'spectating');
-  clearRemotes(); remoteRecs.clear(); mateRecs.clear(); enemyRecs.clear(); moverRecs.clear();
+  clearRemotes(); remoteRecs.clear(); mateRecs.clear(); enemyRecs.clear(); moverRecs.clear(); pvpScores.clear();
   selected.hero = saved.hero; selected.force = saved.force; selected.chapter = saved.chapter; campaign.difficulty = saved.diff;
   if (game.mode !== 'menu') returnToMenu();
   if (nc.status === 'game') nc.status = nc.ws ? 'lobby' : 'closed';
@@ -348,6 +352,7 @@ function applySnap(m: Extract<S2C, { t: 'snap' }>) {
   }
   applyGear(m.g || {}, now);
   applyCampaignWire(m.cp ?? undefined);
+  if (m.pvp) { pvpScores.clear(); for (const [slot, kills, deaths] of m.pvp) pvpScores.set(slot, { kills, deaths }); }
 }
 /** 自己：生命、护甲、倒地 / 观战（移动预测要知道：倒地时原地不动，和服务器一样） */
 function applyMe(s: WireActor) {
@@ -507,6 +512,19 @@ const look = makePose();
 const ULTS = new Set(['turret', 'dome', 'analyze', 'res']);
 let ultHold = 0;
 const _bf = new V3(), _bt = new V3();
+const _rmz = new V3(), _rfwd = new V3(), _rburst = new V3();
+/**
+ * 远端玩家(别人)开枪的视觉/听觉反馈:远端角色只靠快照摆姿势，自己这边没有任何代码在"决定"
+ * 他开枪，所以第三人称的枪口火焰、开枪音效都要靠这里补——检测到开火计数变化就在枪口补一个
+ * 粒子爆闪 + 按距离/方位播放的 3D 音效，和 AI 队友开枪时（allies/mates.ts 的 shoot()）效果一致。
+ */
+function remoteMuzzleFx(a: RemoteActor) {
+  const def = WEAPONS.find(w => w.model === a.look.weapon); if (!def) return;
+  a.av.muzzleWorld(_rmz);
+  _rfwd.set(-Math.sin(a.yaw), 0, -Math.cos(a.yaw));   // 玩家朝向约定：yaw = 0 朝 -Z
+  emit(_rmz, _rburst.copy(_rfwd).multiplyScalar(2 + rand() * 2), 0.12, def.flashSize * 0.8, 0, [def.tracer[0] * 0.6, def.tracer[1] * 0.6, def.tracer[2] * 0.6]);
+  Sfx.play(def.sound, panOf(a.pos), volOf(a.pos));
+}
 function clientPost(dt: number) {
   // 别的玩家
   for (const r of remoteRecs.values()) {
@@ -516,7 +534,10 @@ function clientPost(dt: number) {
     onLift(a.pos);
     a.yaw = tmp[6]; a.pitch = tmp[7];
     a.onGround = !!(s[9] & 1); a.downed = !!(s[9] & 2); a.spectating = !!(s[9] & 4); a.hp = s[10]; a.maxHp = s[11];
-    const L = a.look; L.weapon = s[12]; L.ads = s[13]; L.reload = s[14]; L.swap = s[15]; L.shot = s[16]; L.act = s[17]; L.actT = s[18]; L.low = s[19];
+    const L = a.look; L.weapon = s[12]; L.ads = s[13]; L.reload = s[14]; L.swap = s[15];
+    if (r.shotSeen === null) r.shotSeen = s[16];   // 第一次看到这个人：先记住基线，不补放一次"幻影开枪"
+    else if (s[16] !== r.shotSeen) { r.shotSeen = s[16]; if (!a.downed && !a.spectating) remoteMuzzleFx(a); }
+    L.shot = s[16]; L.act = s[17]; L.actT = s[18]; L.low = s[19];
   }
   // AI 队友
   for (const mt of mates) {
@@ -569,6 +590,18 @@ export function remoteViews() {
   return out;
 }
 export const actorCount = () => actors.length;
+/** 战绩板(Tab / 暂停下显示)：每个人的名字、英雄、是否房主/在线，PVP 下再加击杀死亡，按击杀数排好序 */
+export interface ScoreRow { slot: number; name: string; hero: HeroId; host: boolean; conn: boolean; me: boolean; hp: number; maxHp: number; kills: number; deaths: number }
+export function scoreboardRows(): ScoreRow[] {
+  const L = nc.lobby; if (!L) return [];
+  const rows = L.players.map((p): ScoreRow => {
+    const hp = p.slot === nc.slot ? player.hp : remoteRecs.get('p' + p.slot)?.a.hp ?? 0;
+    const maxHp = p.slot === nc.slot ? player.maxHp : remoteRecs.get('p' + p.slot)?.a.maxHp ?? 0;
+    const sc = pvpScores.get(p.slot);
+    return { slot: p.slot, name: p.name, hero: p.hero, host: p.host, conn: p.conn, me: p.slot === nc.slot, hp, maxHp, kills: sc?.kills ?? 0, deaths: sc?.deaths ?? 0 };
+  });
+  return net.pvp ? rows.sort((a, b) => b.kills - a.kills || a.deaths - b.deaths) : rows;
+}
 
 // ---------- M5d：跳过、结算界面 ----------
 let skipT = 0, winT = 0;
