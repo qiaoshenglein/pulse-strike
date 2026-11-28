@@ -24,6 +24,7 @@ import { applyHero } from '../heroes/abilities';
 import { resetRemotes } from '../heroes/control/remote';
 import { vmScene } from '../core/render';
 import { weaponDef } from '../weapons/defs';
+import { net } from '../net/state';
 
 const show = (id: string, on: boolean) => $(id).classList.toggle('on', on);
 /** 显示结算/失败面板；variant 决定按钮组合 */
@@ -63,6 +64,9 @@ export function startGame() {
 }
 export function pauseGame() {
   if (game.mode !== 'play') return; game.mode = 'pause'; ws.firing = false; ws.ads = false; show('pause', true);
+  // 联机对局（合作战役 / PVP）没有「本地重新开始」这个概念——权威状态在服务器，本地重开地图/重置角色
+  // 只会和服务器后续的快照打架，表现成「进入不同房间或其他模式」的错乱。联机时直接把这个按钮藏起来。
+  $('restartBtn2').style.display = net.role === 'client' ? 'none' : '';
   if (document.pointerLockElement) document.exitPointerLock();
 }
 export function resumeGame() { game.mode = 'play'; show('pause', false); Sfx.init(); if (!IS_TOUCH && !lock.noLock) lockPointer(); }
@@ -128,7 +132,7 @@ export function initFlow(initialMap: string) {
   $('menuBtn').addEventListener('click', returnToMenu);
   $('menuBtn2').addEventListener('click', returnToMenu);
   $('againBtn').addEventListener('click', startGame);
-  $('restartBtn2').addEventListener('click', () => { if (campaign.active) campaignApi.retry(); else startGame(); });
+  $('restartBtn2').addEventListener('click', () => { if (net.role === 'client') return; if (campaign.active) campaignApi.retry(); else startGame(); });
   $('retryBtn').addEventListener('click', () => campaignApi.retry());
   $('nextBtn').addEventListener('click', () => { selected.chapter = Math.min(selected.chapter + 1, CHAPTERS.length - 1); campaignApi.next(); });
   $('resumeBtn').addEventListener('click', resumeGame);

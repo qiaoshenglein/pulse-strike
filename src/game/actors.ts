@@ -3,7 +3,7 @@
 // 相机、HUD、输入、持枪画面、声音声像只看本机玩家（player 仍然是本机角色，和原来一样）
 import { V3, clamp, type Vec3 } from '../core/util';
 import { player } from './state';
-import type { HeroId } from '../heroes/defs';
+import { HEROES, type HeroId } from '../heroes/defs';
 
 export type ActorKind = 'local' | 'remote' | 'ai';
 export interface Actor {
@@ -62,10 +62,20 @@ export function scaleCount<T>(list: T[]): T[] {
 }
 
 export const chestOf = (a: Actor, out: Vec3) => out.set(a.pos.x, a.pos.y + 1.15, a.pos.z);
-/** 点 p 是否打中角色的胶囊体（脚上 0.35 ~ 1.55m 的轴线，半径 r + extra） */
+/**
+ * 英雄体型差异化（heroes/avatar.ts 的 applyBuildScale）只缩放了可见的骨骼网格，碰撞体积本身
+ * 一直是全员统一的常量（r=0.35, h=1.8），这是刻意的设计——这个函数之前只给敌方弹体/近战判定用，
+ * 判定目标不是玩家操作的准星，没人会盯着这几厘米的误差。但 PVP 里枪口准星是玩家自己瞄的，
+ * 铁砧（build.size 1.13）、渡鸦（1.07）这类比基准身形更高的英雄，视觉上的头/上半身会明显探出
+ * 固定胶囊体的顶端（1.55m），瞄着看到的"上半身"打，判定其实落在胶囊体外——表现就是"上半身打不中、
+ * 下半身才有效"。所以胶囊体的纵向范围和半径要按英雄的 build.size 跟着缩放，视觉和判定才对得上。
+ */
+const heroBuildScale = (a: Actor) => HEROES[a.hero]?.build?.size ?? 1;
+/** 点 p 是否打中角色的胶囊体（脚上 0.35 ~ 1.55m 的轴线，按英雄体型缩放；半径 r + extra，也按体型缩放） */
 export function hitsCapsule(a: Actor, p: Vec3, extra: number) {
-  const segY = clamp(p.y, a.pos.y + 0.35, a.pos.y + 1.55);
-  return Math.hypot(p.x - a.pos.x, p.y - segY, p.z - a.pos.z) < a.r + extra;
+  const k = heroBuildScale(a);
+  const segY = clamp(p.y, a.pos.y + 0.35 * k, a.pos.y + 1.55 * k);
+  return Math.hypot(p.x - a.pos.x, p.y - segY, p.z - a.pos.z) < a.r * k + extra;
 }
 /** 离 p 最近的可攻击角色；humanFirst：有真人时只在真人里找 */
 export function nearestLive(p: Vec3, humanFirst = true): Actor | null {

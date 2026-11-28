@@ -3,6 +3,7 @@
 import { V3, clamp, type Vec3 } from '../core/util';
 import { remotes, type RemoteActor } from '../heroes/control/remote';
 import { targetable } from './actors';
+import { HEROES } from '../heroes/defs';
 
 const _ab = new V3(), _r = new V3(), _p = new V3(), _cr = new V3(), _A = new V3(), _B = new V3();
 /**
@@ -37,14 +38,17 @@ export interface PvpHit { slot: number; dist: number; head: boolean; actor: Remo
  * 对所有其他玩家做射线检测,返回最近的一个命中(没有命中返回 null)。
  * remotes[] 本身就只装着"别的玩家"的代理对象(本机玩家是 player 单例,不在这个数组里),
  * 所以不需要专门排除自己。
+ * 胶囊体要按对方英雄的 build.size 缩放(和 game/actors.ts 的 hitsCapsule 用同一个比例),否则铁砧/渡鸦
+ * 这类比基准身形更高大的英雄,视觉上的上半身会探出固定高度的胶囊体,瞄着看到的身体打却判定不到。
  */
 export function raycastPvpActors(o: Vec3, d: Vec3, maxT: number): PvpHit | null {
   let best: PvpHit | null = null;
   for (const a of remotes) {
     if (!targetable(a)) continue;
-    _A.set(a.pos.x, a.pos.y + 0.35, a.pos.z); _B.set(a.pos.x, a.pos.y + 1.55, a.pos.z);
+    const k = HEROES[a.hero]?.build?.size ?? 1;
+    _A.set(a.pos.x, a.pos.y + 0.35 * k, a.pos.z); _B.set(a.pos.x, a.pos.y + 1.55 * k, a.pos.z);
     const { dist, t, s } = raySegDist(o, d, maxT, _A, _B);
-    if (dist <= a.r + 0.05 && (!best || t < best.dist)) best = { slot: a.slot, dist: t, head: s > 0.82, actor: a };
+    if (dist <= a.r * k + 0.05 && (!best || t < best.dist)) best = { slot: a.slot, dist: t, head: s > 0.82, actor: a };
   }
   return best;
 }
