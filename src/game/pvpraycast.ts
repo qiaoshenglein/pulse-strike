@@ -4,6 +4,8 @@ import { V3, clamp, type Vec3 } from '../core/util';
 import { remotes, type RemoteActor } from '../heroes/control/remote';
 import { targetable } from './actors';
 import { HEROES } from '../heroes/defs';
+import { net } from '../net/state';
+import { pvpTeamOf } from '../net/proto';
 
 const _ab = new V3(), _r = new V3(), _p = new V3(), _cr = new V3(), _A = new V3(), _B = new V3();
 /**
@@ -43,8 +45,9 @@ export interface PvpHit { slot: number; dist: number; head: boolean; actor: Remo
  */
 export function raycastPvpActors(o: Vec3, d: Vec3, maxT: number): PvpHit | null {
   let best: PvpHit | null = null;
+  const myTeam = pvpTeamOf(net.mySlot);
   for (const a of remotes) {
-    if (!targetable(a)) continue;
+    if (!targetable(a) || pvpTeamOf(a.slot) === myTeam) continue;   // 队友不算目标（服务器端也会按这个规则校验，这里只是不让准星白白晃过去）
     const k = HEROES[a.hero]?.build?.size ?? 1;
     _A.set(a.pos.x, a.pos.y + 0.35 * k, a.pos.z); _B.set(a.pos.x, a.pos.y + 1.55 * k, a.pos.z);
     const { dist, t, s } = raySegDist(o, d, maxT, _A, _B);

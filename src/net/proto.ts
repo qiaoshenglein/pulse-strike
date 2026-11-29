@@ -12,7 +12,12 @@ export const SNAP_HZ = 20;          // 快照：每秒 20 次
 export const SEND_HZ = 30;          // 客户端发输入：每秒最多 30 批
 export const INTERP_MS = 100;       // 别人的角色 / 敌人：显示 100 毫秒前的状态（两个快照之间插值）
 export const RESEND = 2;            // 每批输入额外带上最近 2 条已经发过的（丢包时服务器也能补上）
-export const MAX_PLAYERS = 4;
+export const MAX_CAMPAIGN_PLAYERS = 4;    // 合作战役：默认 4 个位置
+export const MAX_PVP_PLAYERS = 12;        // PVP：默认 12 人，两队各 6 个位置
+export const PVP_TEAM_SIZE = 6;           // PVP 队伍人数（座位号 < 这个数 = A 队，否则 B 队）
+export const MAX_PLAYERS = MAX_CAMPAIGN_PLAYERS;   // 兼容旧引用
+/** PVP 的队伍：座位号 < PVP_TEAM_SIZE 是 A 队，否则 B 队（两队各 6 个座位，见 MAX_PVP_PLAYERS） */
+export const pvpTeamOf = (slot: number): 0 | 1 => slot < PVP_TEAM_SIZE ? 0 : 1;
 
 /**
  * 一条输入指令：[0 序号, 1 dt, 2 左右, 3 前后, 4 跳, 5 yaw, 6 pitch, 7 互动, 8 开镜, 9 狙击镜, 10 速度倍率,
@@ -37,13 +42,16 @@ export type NetEv =
 /** 第三人称显示用的状态：武器模型、开镜、换弹、切枪、开火计数、动作、动作进度、放低武器 */
 export interface WireLook { w: string; ad: number; rl: number; sw: number; sh: number; act: string; at: number; lo: number }
 
-export interface LobbyPlayer { slot: number; name: string; hero: HeroId; ready: boolean; conn: boolean; host: boolean; guest?: boolean }
+export interface LobbyPlayer { slot: number; name: string; hero: HeroId; ready: boolean; conn: boolean; host: boolean; guest?: boolean; bot?: boolean }
 export interface LobbyInfo { room: string; state: 'lobby' | 'game'; chapter: number; diff: Difficulty; players: LobbyPlayer[]; maxChapter: number; pvp: boolean }
 
 // ---------- 客户端 → 服务器 ----------
 export type C2S =
   | { t: 'hello'; v: number; name: string; create?: boolean; room?: string; token?: string; hero?: HeroId; unlocked?: number }
-  | { t: 'lobby'; hero?: HeroId; chapter?: number; diff?: Difficulty; ready?: boolean; pvp?: boolean }
+  | { t: 'lobby'; hero?: HeroId; chapter?: number; diff?: Difficulty; ready?: boolean; pvp?: boolean; slot?: number }   // slot：房主改一个机器人的英雄时才带（不带=改自己）
+  | { t: 'lobbySlot'; from: number; to: number }   // 大厅管理：把 from 座位的人挪到空位 to（自己挪自己 / 房主挪机器人，见服务器校验）
+  | { t: 'lobbyAddBot'; slot: number }             // 大厅管理：房主在空位 slot 加一个机器人（占位，没有实际战斗 AI）
+  | { t: 'lobbyKick'; slot: number }                // 大厅管理：房主清空 slot（踢人或移除机器人）
   | { t: 'start' }
   | { t: 'in'; gid: number; f: WireCmd[]; look: WireLook; h?: WireHit[]; c?: CastEv[]; bm?: [string, number] }
   | { t: 'skip' }

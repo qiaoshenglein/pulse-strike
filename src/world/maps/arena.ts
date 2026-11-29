@@ -9,12 +9,29 @@ import { pushGeo, boxGeo, box, cyl, column, strut, stairs, crate, platform, addC
 import { addClouds } from './common';
 import type { MapDef } from '../mapdef';
 
-/** 四个出生点(东南西北,离中心约 28m),给 PVP 控制器用 */
+/** 四个出生点(东南西北,离中心约 28m),4 人混战/单人预览用 */
 export const ARENA_SPAWNS: { pos: [number, number, number]; yaw: number }[] = [
   { pos: [0, 0, 28], yaw: Math.PI },        // 南,朝北(朝向中心)
   { pos: [28, 0, 0], yaw: -Math.PI / 2 },   // 东,朝西
   { pos: [0, 0, -28], yaw: 0 },             // 北,朝南
   { pos: [-28, 0, 0], yaw: Math.PI / 2 },   // 西,朝东
+];
+/**
+ * 12 人两队出生点(每队 6 个):复用上面四个角(南/东/北/西)现成的掩体结构,不新建几何体——
+ * A 队占南+东两个相邻角(座位 0~5),B 队占北+西两个相邻角(座位 6~11),两队的出生区域在场地上
+ * 正好是对角的两个象限,中场是主战场。每个角在原出生点角度两侧 ±14° 各摆一个点、再加原角度本身,共 3 个点，半径不变(28m)，
+ * 朝向沿用原角的朝心方向(轻微朝向误差不影响玩法)。
+ */
+const _teamOffsets = [-14, 0, 14];   // 度，每角 3 个点
+const cornerSpawns = (baseDeg: number, yaw: number, r = 28) => _teamOffsets.map(off => {
+  const a = (baseDeg + off) * Math.PI / 180;
+  return { pos: [Math.sin(a) * r, 0, Math.cos(a) * r] as [number, number, number], yaw };
+});
+export const ARENA_TEAM_SPAWNS: { pos: [number, number, number]; yaw: number }[] = [
+  ...cornerSpawns(0, Math.PI),            // A 队·南(座位 0~2)
+  ...cornerSpawns(90, -Math.PI / 2),      // A 队·东(座位 3~5)
+  ...cornerSpawns(180, 0),                // B 队·北(座位 6~8)
+  ...cornerSpawns(270, Math.PI / 2),      // B 队·西(座位 9~11)
 ];
 
 let ARENA_MAT: any = null;

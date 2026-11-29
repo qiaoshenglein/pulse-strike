@@ -15,7 +15,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { initHeadless, frame } from './headless';
 import { net, netHooks } from '../src/net/state';
 import { netEvents } from '../src/net/events';
-import { NET_VERSION, DEFAULT_PORT, SNAP_HZ, MAX_PLAYERS, rd, type C2S, type S2C, type LobbyInfo, type WireCmd, type WireLook, type WireActor, type WireEnemy, type WireMover } from '../src/net/proto';
+import { NET_VERSION, DEFAULT_PORT, SNAP_HZ, MAX_CAMPAIGN_PLAYERS, MAX_PVP_PLAYERS, PVP_TEAM_SIZE, pvpTeamOf, rd, type C2S, type S2C, type LobbyInfo, type WireCmd, type WireLook, type WireActor, type WireEnemy, type WireMover } from '../src/net/proto';
 import { AiEncoder } from '../src/net/aisync';
 import { player, game, hooks, buffs, ult, addUlt } from '../src/game/state';
 import { actors, type Actor } from '../src/game/actors';
@@ -45,7 +45,7 @@ import { resetVm } from '../src/weapons/vmstate';
 import { resetPickups } from '../src/game/pickups';
 import { resetMovers } from '../src/world/movers';
 import { loadMap } from '../src/game/maploader';
-import { ARENA_SPAWNS } from '../src/world/maps/arena';
+import { ARENA_TEAM_SPAWNS } from '../src/world/maps/arena';
 import { pvpStart, pvpEnd, updatePvp, pvpRecordHit, pvpHooks, pvpActors, pvpState } from '../src/pvp/mode';
 import { rayWorld } from '../src/world/physics';
 import { shootDownRocketNear, resetOrbs } from '../src/enemies/common';
@@ -108,18 +108,30 @@ interface Client {
   // ---- v9.10：聊天 ----
   muteUntil: number; muteReason: string;   // 禁言到什么时候（0 = 没被禁言）
   chatTok: number; chatT: number;          // 发言速度限制（令牌桶：最多连发 5 条，之后每 1.2 秒 1 条）
+  // ---- v9.11：大厅管理 ----
+  bot: boolean;   // true = 这是大厅里手动加的占位机器人（不是掉线的真人）；ws 恒为 null，conn 恒为 false
 }
 const newClientStats = () => ({ hitsIn: 0, hitsOk: 0, rej: {}, kills: 0, dmg: 0, healed: 0, casts: {}, castRej: {}, mob: {}, hurts: 0, hurtDmg: 0, downs: 0, lastCk: 0, wasDown: false, revived: 0, spectated: 0, forced: 0, phase: 0, takeovers: 0, restores: 0 });
 interface Room { code: string; state: 'lobby' | 'game'; chapter: number; diff: Difficulty; slots: (Client | null)[]; mapEvents: string[]; emptySince: number; started: number; gid: number; skipVotes: Set<number>; loading: Set<number>; loadUntil: number; chat: ChatMsg[]; chatSeq: number; pvp: boolean }
 let room: Room | null = null;
 const clientsOf = (r: Room) => r.slots.filter((c): c is Client => !!c);
 const hostOf = (r: Room) => clientsOf(r).find(c => c.host) || null;
+/** 当前模式允许的座位数：合作战役 4 个，PVP 12 个（两队各 6 个） */
+const roomMaxSlots = (r: Room) => r.pvp ? MAX_PVP_PLAYERS : MAX_CAMPAIGN_PLAYERS;
+/** 从 PVP（允许重复英雄）切回战役（不允许）时：按座位顺序把重复的 / 这一章用不了的英雄重新分配一个 */
+function dedupeHeroes(r: Room) {
+  const used = new Set<HeroId>();
+  for (const c of clientsOf(r)) {
+    if (used.has(c.hero) || !heroesForChapter(r.chapter).includes(c.hero)) { const h = freeHero(r, undefined, c); if (h) c.hero = h; }
+    used.add(c.hero);
+  }
+}
 
 function lobbyInfo(r: Room): LobbyInfo {
   const h = hostOf(r);
   return {
     room: r.code, state: r.state, chapter: r.chapter, diff: r.diff, maxChapter: Math.min(CHAPTERS.length, Math.max(1, h?.unlocked || 1)), pvp: r.pvp,
-    players: clientsOf(r).map(c => ({ slot: c.slot, name: c.name, hero: c.hero, ready: true, conn: c.conn, host: c.host, guest: !c.acct })),
+    players: clientsOf(r).map(c => ({ slot: c.slot, name: c.name, hero: c.hero, ready: true, conn: c.conn, host: c.host, guest: !c.acct, bot: c.bot })),
   };
 }
 const broadcastLobby = () => {
@@ -168,13 +180,68 @@ function handle(ws: WebSocket, m: C2S) {
   if (!c || !room) return;
   switch (m.t) {
     case 'lobby': {
-      if (m.hero !== undefined && isHero(m.hero) && room.state === 'lobby') { const h = freeHero(room, m.hero, c); if (h === m.hero) c.hero = h; else err(ws, `${HEROES[m.hero].name} 已经被队友选了`); }
+      if (m.hero !== undefined && isHero(m.hero) && room.state === 'lobby') {
+        // slot 指向别的座位：只能是房主在改一个机器人的英雄（自己改自己永远允许，不用这个字段）
+        const targetSlot = typeof m.slot === 'number' ? m.slot : c.slot;
+        const target = room.slots[targetSlot];
+        if (!target) { /* 空位，没什么可改 */ }
+        else if (targetSlot !== c.slot && (!c.host || !target.bot)) err(ws, '只能改自己的英雄，或者房主改机器人的英雄');
+        else if (room.pvp) target.hero = m.hero;   // PVP：允许重复英雄，不用去重校验
+        else { const h = freeHero(room, m.hero, target); if (h === m.hero) target.hero = m.hero; else err(ws, `${HEROES[m.hero].name} 已经被队友选了`); }
+      }
       if (c.host && room.state === 'lobby') {
         if (typeof m.chapter === 'number' && m.chapter >= 0 && m.chapter < lobbyInfo(room).maxChapter) room.chapter = Math.floor(m.chapter);
         if (m.diff === 'easy' || m.diff === 'normal' || m.diff === 'hard') room.diff = m.diff;
-        if (typeof m.pvp === 'boolean') room.pvp = m.pvp;   // PVP：只有房主能切换，大厅状态下才能切
+        if (typeof m.pvp === 'boolean' && m.pvp !== room.pvp) {
+          const newMax = m.pvp ? MAX_PVP_PLAYERS : MAX_CAMPAIGN_PLAYERS;
+          const occ = room.slots.filter((x): x is Client => !!x);
+          if (occ.length > newMax) err(ws, `切换模式前先把人数减到 ${newMax} 人以内（现在 ${occ.length} 人）`);
+          else {
+            // 压缩座位号：腾出来的位置留给新模式；人数超过原数组长度的情况不存在（数组本来就按 MAX_PVP_PLAYERS 分配）
+            const next: (Client | null)[] = new Array(MAX_PVP_PLAYERS).fill(null);
+            occ.forEach((x, i) => { x.slot = i; next[i] = x; });
+            room.slots = next; room.pvp = m.pvp;
+            if (!room.pvp) dedupeHeroes(room);   // 从 PVP（允许重复）切回战役（不允许）：把重复/这一章不能用的英雄重新分配
+          }
+        }
       }
       broadcastLobby(); return;
+    }
+    case 'lobbySlot': {
+      if (room.state !== 'lobby') return;
+      const from = Number(m.from), to = Number(m.to), max = roomMaxSlots(room);
+      if (!Number.isInteger(from) || !Number.isInteger(to) || to < 0 || to >= max || room.slots[to]) return;
+      const occ = room.slots[from]; if (!occ) return;
+      if (from !== c.slot && (!c.host || !occ.bot)) { err(ws, '只能挪自己的位置，或者房主挪机器人'); return; }
+      room.slots[from] = null; room.slots[to] = occ; occ.slot = to;
+      broadcastLobby(); return;
+    }
+    case 'lobbyAddBot': {
+      if (!c.host || room.state !== 'lobby') return;
+      const slot = Number(m.slot), max = roomMaxSlots(room);
+      if (!Number.isInteger(slot) || slot < 0 || slot >= max || room.slots[slot]) { err(ws, '这个位置不能加机器人'); return; }
+      const hero = room.pvp ? HERO_IDS[slot % HERO_IDS.length] : (freeHero(room, undefined) || 'spark');
+      const bot: Client = {
+        ws: null, slot, name: `机器人${slot + 1}`, hero, token: '', conn: false, host: false, unlocked: CHAPTERS.length,
+        ack: 0, queue: [], look: { w: 'rifle', ad: 0, rl: -1, sw: -1, sh: 0, act: '', at: 0, lo: 0 }, pose: makePose(), actor: null, enc: new AiEncoder(),
+        bytesOut: 0, bytesIn: 0, framesIn: 0, dupes: 0, gaps: 0, dropped: 0, sendAt: 0, lastIn: 0,
+        snaps: 0, lastSnapAt: 0, snapGapMax: 0, bufMax: 0,
+        ctx: null, bucket: 1, bucketT: Date.now(), beam: null, beamAcc: 0, beamWire: null, st: newClientStats(),
+        dropAt: Date.now(), ai: null, pendingRestore: false, wire0: [0, 0],
+        acct: null, ip: '', rtt: 0, chT0: Date.now(), kills0: 0,
+        muteUntil: 0, muteReason: '', chatTok: CHAT_BURST, chatT: Date.now(), bot: true,
+      };
+      room.slots[slot] = bot;
+      log(`${c.name} 在座位 ${slot} 加了一个机器人（占位，还没有实际战斗 AI）`);
+      broadcastLobby(); return;
+    }
+    case 'lobbyKick': {
+      if (!c.host || room.state !== 'lobby') return;
+      const slot = Number(m.slot); const target = room.slots[slot]; if (!target) return;
+      if (target.bot) { room.slots[slot] = null; log(`${c.name} 移除了座位 ${slot} 的机器人`); broadcastLobby(); return; }
+      if (target === c) return;   // 房主离开用「离开房间」，不走这个口子
+      kickClient(target, '房主把你移出了房间');
+      return;
     }
     case 'start': {
       if (!c.host || room.state !== 'lobby') return;
@@ -242,15 +309,16 @@ function hello(ws: WebSocket, m: Extract<C2S, { t: 'hello' }>) {
   if (m.create) {
     if (room && clientsOf(room).some(c => c.conn)) { err(ws, `这个房间（${room.code}）已经有人了，请用房间号加入`, true); return; }
     if (room) closeRoom('新房间');
-    room = { code: ROOM_CODE || newCode(), state: 'lobby', chapter: 0, diff: 'normal', slots: [null, null, null, null], mapEvents: [], emptySince: 0, started: 0, gid: 0, skipVotes: new Set(), loading: new Set(), loadUntil: 0, chat: [], chatSeq: 0, pvp: false };
+    room = { code: ROOM_CODE || newCode(), state: 'lobby', chapter: 0, diff: 'normal', slots: new Array(MAX_PVP_PLAYERS).fill(null), mapEvents: [], emptySince: 0, started: 0, gid: 0, skipVotes: new Set(), loading: new Set(), loadUntil: 0, chat: [], chatSeq: 0, pvp: false };
     log(`${name} 创建了房间 ${room.code}`);
   } else {
     if (!room || room.code !== String(m.room)) { err(ws, '房间号不对（或者房间已经关了）', true); return; }
     if (room.state === 'game') { err(ws, '游戏已经开始了（中途加入在第二版做）', true); return; }
   }
-  const slot = room.slots.findIndex(s => !s);
-  if (slot < 0) { err(ws, `房间满了（最多 ${MAX_PLAYERS} 人）`, true); return; }
-  const hero = freeHero(room, isHero(m.hero) ? m.hero : undefined);
+  const slot = room.slots.slice(0, roomMaxSlots(room)).findIndex(s => !s);
+  if (slot < 0) { err(ws, `房间满了（最多 ${roomMaxSlots(room)} 人）`, true); return; }
+  // PVP：允许重复英雄，不用去重（否则第 5 个人进房间就会因为 4 个英雄都被占而被拒绝加入）
+  const hero = room.pvp ? (isHero(m.hero) ? m.hero : HERO_IDS[slot % HERO_IDS.length]) : freeHero(room, isHero(m.hero) ? m.hero : undefined);
   if (!hero) { err(ws, '没有可选的英雄了', true); return; }
   const c: Client = {
     ws, slot, name, hero, token: newToken(), conn: true, host: !clientsOf(room).length, unlocked: Math.max(1, Math.min(CHAPTERS.length, Number(m.unlocked) || 1)),
@@ -260,7 +328,7 @@ function hello(ws: WebSocket, m: Extract<C2S, { t: 'hello' }>) {
     ctx: null, bucket: 1, bucketT: Date.now(), beam: null, beamAcc: 0, beamWire: null, st: newClientStats(),
     dropAt: 0, ai: null, pendingRestore: false, wire0: [0, 0],
     acct: meta.acct, ip: meta.ip, rtt: 0, chT0: Date.now(), kills0: 0,
-    muteUntil: meta.muteUntil || 0, muteReason: meta.muteReason || '', chatTok: CHAT_BURST, chatT: Date.now(),
+    muteUntil: meta.muteUntil || 0, muteReason: meta.muteReason || '', chatTok: CHAT_BURST, chatT: Date.now(), bot: false,
   };
   room.slots[slot] = c; room.emptySince = 0;
   sendTo(c, { t: 'welcome', slot, token: c.token, lobby: lobbyInfo(room) });
@@ -330,10 +398,10 @@ function startPvpRoom() {
   stopSpawns();
   const clients = clientsOf(r);
   pvpActors.clear();
-  clients.forEach((c, i) => {
+  clients.forEach((c) => {
     c.ack = 0; c.queue.length = 0; c.enc.clear(); c.st = newClientStats();
     c.ai = null; c.pendingRestore = false; c.beam = null; c.beamWire = null; c.bucket = 1; c.bucketT = Date.now();
-    const spawn = ARENA_SPAWNS[i % ARENA_SPAWNS.length];
+    const spawn = ARENA_TEAM_SPAWNS[c.slot % ARENA_TEAM_SPAWNS.length];   // 按座位号找出生点(不是遍历下标)：座位号才决定队伍和具体出生位置
     if (c.host) {
       applyHero(c.hero); player.name = c.name;
       player.pos.set(spawn.pos[0], spawn.pos[1], spawn.pos[2]); player.yaw = spawn.yaw; player.pitch = 0; player.vel.set(0, 0, 0);
@@ -627,6 +695,7 @@ function processHits(c: Client, list: WireHit[]) {
       const tc = clientsOf(room).find(x => x.slot === slot);
       const target = tc?.actor;
       if (!tc || !target || tc === c || !target.active || target.downed || target.spectating || target.hp <= 0) { rej('PVP目标不对'); continue; }
+      if (pvpTeamOf(c.slot) === pvpTeamOf(slot)) { rej('打到队友了'); continue; }   // 两队各 6 个座位，同队不计伤害
       if (!hitsCapsule(target, p, 0.6)) { rej('没打在目标身上'); continue; }
       const base = def.kind === 'rail' && def.rail ? lerp(def.rail.minDmg, def.rail.maxDmg, clamp(ch, 0, 1)) : def.kind === 'pellets' ? def.dmg * falloff(def, dist) : def.dmg;
       c.st.hitsOk++;
@@ -889,7 +958,7 @@ function loop() {
     if (Date.now() - room.emptySince > lim) closeRoom('所有人都离开了');
   }
   // 游戏中掉线超过 5 分钟：让出座位（他的英雄继续由 AI 打）
-  if (room?.state === 'game') for (const c of clientsOf(room)) if (!c.conn && c.dropAt && Date.now() - c.dropAt > 300000) { room.slots[c.slot] = null; log(`${c.name} 掉线超过 5 分钟，让出座位`); broadcastLobby(); }
+  if (room?.state === 'game') for (const c of clientsOf(room)) if (!c.bot && !c.conn && c.dropAt && Date.now() - c.dropAt > 300000) { room.slots[c.slot] = null; log(`${c.name} 掉线超过 5 分钟，让出座位`); broadcastLobby(); }
   setTimeout(loop, Math.max(1, Math.min((DT - acc) * 1000, SNAP_MS - snapAcc) - 1));
 }
 // 联网测试：保持场上有 TEST_ENEMIES 个敌人

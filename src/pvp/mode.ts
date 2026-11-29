@@ -6,7 +6,7 @@ import { player, hooks } from '../game/state';
 import { resetPlayer } from '../game/player';
 import type { Actor } from '../game/actors';
 import { RemoteActor } from '../heroes/control/remote';
-import { ARENA_SPAWNS } from '../world/maps/arena';
+import { ARENA_TEAM_SPAWNS } from '../world/maps/arena';
 
 const RESPAWN_DELAY = 3500;   // 死后多少毫秒重生
 const MATCH_MS = 8 * 60 * 1000;   // 一局最长时长(也可以改成"杀满 N 个先到先赢")
@@ -84,7 +84,7 @@ export function updatePvp(isServer: boolean): boolean {
     if (now < at) continue;
     pvpState.respawnAt.delete(a);
     const slot = slotOf(a); if (slot === undefined) continue;
-    const s = ARENA_SPAWNS[((slot % ARENA_SPAWNS.length) + ARENA_SPAWNS.length) % ARENA_SPAWNS.length];
+    const s = ARENA_TEAM_SPAWNS[((slot % ARENA_TEAM_SPAWNS.length) + ARENA_TEAM_SPAWNS.length) % ARENA_TEAM_SPAWNS.length];
     const pos = new V3(s.pos[0], s.pos[1], s.pos[2]);
     if (a === (player as unknown as Actor)) resetPlayer(pos, s.yaw);
     else { const r = a as RemoteActor; r.standUp(1); r.place(pos, s.yaw); }

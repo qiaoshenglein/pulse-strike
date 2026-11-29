@@ -8,8 +8,8 @@ import { CHAPTERS } from '../campaign/chapters';
 import { HEROES, HERO_IDS, heroesForChapter, type HeroId } from '../heroes/defs';
 import { sim } from '../core/simclock';
 import { net } from './state';
-import { DEFAULT_PORT, MAX_PLAYERS } from './proto';
-import { nc, netStats, connect, disconnect, lobbySet, requestStart, isHost, remoteViews, resetNetStats, enemyViews, netSkip, tickOverlay, scoreboardRows } from './client';
+import { DEFAULT_PORT, MAX_CAMPAIGN_PLAYERS, MAX_PVP_PLAYERS, PVP_TEAM_SIZE, type LobbyInfo } from './proto';
+import { nc, netStats, connect, disconnect, lobbySet, lobbyMove, lobbyAddBot, lobbyKick, requestStart, isHost, remoteViews, resetNetStats, enemyViews, netSkip, tickOverlay, scoreboardRows } from './client';
 import { cine } from '../campaign/cutscene';
 import { netHooks } from './state';
 import { runnerState as R, objInfo } from '../campaign/runner';
@@ -129,6 +129,39 @@ function go(create: boolean) {
   connect(url, { name, create, room: room || undefined, token: token || undefined, hero: auto.hero || undefined, unlocked });
 }
 
+const esc = (s: string) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+/** 一个座位里的迷你英雄选择条：谁能点由调用方决定（自己的位置 / 房主在改机器人） */
+function miniHeroPicker(targetSlot: number, cur: HeroId, avail: HeroId[], taken: Set<HeroId>, pvp: boolean): string {
+  return `<span class="seg" style="gap:3px;margin-top:4px">` + HERO_IDS.map(id => {
+    const ok = avail.includes(id) && (pvp || id === cur || !taken.has(id));
+    return `<button data-act="hero" data-slot="${targetSlot}" data-v="${id}" class="${id === cur ? 'on' : ''}${ok ? '' : ' lock'}" ${ok ? '' : 'disabled'}
+      style="padding:2px 8px;font-size:11px" title="${!avail.includes(id) ? '这一章还没登场' : !ok ? '已被队友选了' : HEROES[id].role}">${HEROES[id].name}</button>`;
+  }).join('') + `</span>`;
+}
+/** 一个座位格子：空位（可以把自己挪过来 / 房主加机器人）或者有人（真人 / 机器人，房主能管理机器人和踢真人） */
+function slotBox(slot: number, L: LobbyInfo, host: boolean, pvp: boolean, avail: HeroId[]): string {
+  const p = L.players.find(x => x.slot === slot);
+  const mine = slot === nc.slot;
+  const box = (inner: string, accent = 'rgba(255,255,255,.18)') =>
+    `<div style="min-width:168px;flex:1;padding:8px 10px;background:rgba(255,255,255,.05);border-left:3px solid ${accent}">${inner}</div>`;
+  if (!p) {
+    return box(`<span style="opacity:.5">空位 ${slot + 1}</span><div style="display:flex;gap:4px;margin-top:5px">`
+      + `<button data-act="moveto" data-slot="${slot}" class="btn ghost" style="padding:3px 10px;font-size:12px">我来这位</button>`
+      + (host ? `<button data-act="addbot" data-slot="${slot}" class="btn ghost" style="padding:3px 10px;font-size:12px">+ 机器人</button>` : '')
+      + `</div>`);
+  }
+  const taken = new Set(L.players.filter(x => x.slot !== slot).map(x => x.hero));
+  const nameLine = `${p.host ? '★ ' : ''}${esc(p.name)}`
+    + (p.bot ? ' <span class="tag">机器人</span>' : ` <span class="tag${p.guest ? '' : ' user'}">${p.guest ? '游客' : '账号'}</span>`)
+    + (!p.bot && !p.conn ? ' <em style="color:#ff8a7a">（断线 · AI 代打）</em>' : '');
+  const canEditHero = mine || (host && p.bot);
+  const heroLine = canEditHero ? miniHeroPicker(slot, p.hero, avail, taken, pvp)
+    : `<div style="margin-top:4px"><b style="color:${HEROES[p.hero].color}">${HEROES[p.hero].name}</b></div>`;
+  let actions = '';
+  if (host && p.bot) actions = `<button data-act="kick" data-slot="${slot}" class="btn ghost" style="padding:2px 8px;font-size:11px">移除机器人</button>`;
+  else if (host && !mine) actions = `<button data-act="kick" data-slot="${slot}" class="btn ghost" style="padding:2px 8px;font-size:11px">踢出</button>`;
+  return box(`<div>${nameLine}</div>${heroLine}${actions ? `<div style="margin-top:5px">${actions}</div>` : ''}`, mine ? 'var(--cy)' : 'rgba(255,255,255,.18)');
+}
 function render() {
   if (!panel) return;
   const L = nc.lobby, inRoom = (nc.status === 'lobby' || nc.status === 'game') && L;
@@ -137,39 +170,43 @@ function render() {
   const cs = $('lobbyChatSlot'); cs.style.display = inRoom ? '' : 'none';
   if (!inRoom) { lobbyEl.innerHTML = ''; return; }
   mountLobbyChat(cs);   // 聊天框在大厅信息下面（单独一块，大厅刷新时不会清掉打了一半的字）
-  const me = L!.players.find(p => p.slot === nc.slot), host = isHost();
-  const taken = new Set(L!.players.filter(p => p.slot !== nc.slot).map(p => p.hero));
-  const pvp = !!L!.pvp;   // PVP：英雄不按章节解锁（全池可选），不显示章节/难度
+  const host = isHost();
+  const pvp = !!L!.pvp;   // PVP：英雄不按章节解锁（全池可选，允许重复），不显示章节/难度
   const avail = pvp ? HERO_IDS : heroesForChapter(L!.chapter);
-  const rows = L!.players.map(p => `<div class="${p.slot === nc.slot ? 'me' : ''}">${p.host ? '★ ' : ''}${esc(p.name)}<span class="tag${p.guest ? '' : ' user'}">${p.guest ? '游客' : '账号'}</span> · <b style="color:${HEROES[p.hero].color}">${HEROES[p.hero].name}</b>${p.conn ? '' : ' <em style="color:#ff8a7a">（断线 · AI 代打）</em>'}</div>`).join('');
-  const heroBtns = HERO_IDS.map(id => {
-    const ok = avail.includes(id) && !taken.has(id);
-    return `<button data-act="hero" data-v="${id}" class="${me?.hero === id ? 'on' : ''}${ok ? '' : ' lock'}" ${ok ? '' : 'disabled'} title="${!avail.includes(id) ? '这一章还没登场' : taken.has(id) ? '已被队友选了' : HEROES[id].role}">${HEROES[id].name}</button>`;
-  }).join('');
+  const maxSlots = pvp ? MAX_PVP_PLAYERS : MAX_CAMPAIGN_PLAYERS;
   const chapBtns = CHAPTERS.map((c, i) => `<button data-act="chap" data-v="${i}" class="${i === L!.chapter ? 'on' : ''}" ${host && i < L!.maxChapter ? '' : 'disabled'} title="${esc(c.brief)}">${i + 1} ${c.title}</button>`).join('');
   const diffBtns = (Object.keys(DIFF) as Difficulty[]).map(d => `<button data-act="diff" data-v="${d}" class="${d === L!.diff ? 'on' : ''}" ${host ? '' : 'disabled'}>${DIFF[d].label}</button>`).join('');
   const modeBtns = `<button data-act="mode" data-v="0" class="${!pvp ? 'on' : ''}" ${host ? '' : 'disabled'}>合作战役</button><button data-act="mode" data-v="1" class="${pvp ? 'on' : ''}" ${host ? '' : 'disabled'}>PVP 对战</button>`;
+  const slotsHtml = pvp
+    ? `<div style="display:flex;gap:16px;flex-wrap:wrap">
+        <div style="flex:1;min-width:360px"><div style="font-size:12px;letter-spacing:2px;opacity:.65;margin-bottom:5px">A 队 · 座位 1~${PVP_TEAM_SIZE}</div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px">${Array.from({ length: PVP_TEAM_SIZE }, (_, i) => slotBox(i, L!, host, pvp, avail)).join('')}</div></div>
+        <div style="flex:1;min-width:360px"><div style="font-size:12px;letter-spacing:2px;opacity:.65;margin-bottom:5px">B 队 · 座位 ${PVP_TEAM_SIZE + 1}~${MAX_PVP_PLAYERS}</div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px">${Array.from({ length: PVP_TEAM_SIZE }, (_, i) => slotBox(PVP_TEAM_SIZE + i, L!, host, pvp, avail)).join('')}</div></div>
+      </div>`
+    : `<div style="display:flex;flex-wrap:wrap;gap:6px">${Array.from({ length: MAX_CAMPAIGN_PLAYERS }, (_, i) => slotBox(i, L!, host, pvp, avail)).join('')}</div>`;
   lobbyEl.innerHTML = `
-    <div class="lobbyHead">房间 <b>${L!.room}</b> <span style="font-size:13px;opacity:.7">把房间号告诉朋友 · ${L!.players.length}/${MAX_PLAYERS} 人</span></div>
-    <div class="players">${rows}</div>
+    <div class="lobbyHead">房间 <b>${L!.room}</b> <span style="font-size:13px;opacity:.7">把房间号告诉朋友 · ${L!.players.length}/${maxSlots} 人</span></div>
     <div class="row"><span class="lbl">模式</span><span class="seg">${modeBtns}</span></div>
-    <div class="row"><span class="lbl">英雄</span><span class="seg">${heroBtns}</span></div>
-    ${pvp ? '<div class="row" style="opacity:.75">零点竞技场 · 4 人混战 · 20 杀或 8 分钟封顶</div>' : `
+    <div class="row top"><span class="lbl">位置</span><div>${slotsHtml}</div></div>
+    ${pvp ? '<div class="row" style="opacity:.75">零点竞技场 · 两队各 6 人 · 20 杀或 8 分钟封顶 · 打同队没有伤害</div>' : `
     <div class="row"><span class="lbl">章节</span><span class="seg">${chapBtns}</span></div>
     <div class="row"><span class="lbl">难度</span><span class="seg" id="netDiff">${diffBtns}</span></div>`}
     ${L!.state === 'game' ? '<div style="margin:8px 0;color:#9dff6a">游戏进行中…</div>' : host ? '<button class="btn" data-act="start">开始</button>' : '<div style="margin:8px 0;opacity:.8">等房主开始</div>'}
     <button class="btn ghost" data-act="leave">离开房间</button>`;
 }
-const esc = (s: string) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 function onLobbyClick(e: MouseEvent) {
   const b = (e.target as HTMLElement).closest<HTMLElement>('[data-act]'); if (!b) return;
   e.stopPropagation();
-  const v = b.dataset.v || '';
+  const v = b.dataset.v || '', slot = b.dataset.slot !== undefined ? Number(b.dataset.slot) : undefined;
   switch (b.dataset.act) {
-    case 'hero': lobbySet({ hero: v as HeroId }); break;
+    case 'hero': lobbySet({ hero: v as HeroId, slot }); break;
     case 'chap': lobbySet({ chapter: Number(v) }); break;
     case 'diff': lobbySet({ diff: v as Difficulty }); break;
     case 'mode': lobbySet({ pvp: v === '1' }); break;
+    case 'moveto': if (slot !== undefined) lobbyMove(nc.slot, slot); break;
+    case 'addbot': if (slot !== undefined) lobbyAddBot(slot); break;
+    case 'kick': if (slot !== undefined) lobbyKick(slot); break;
     case 'start': requestStart(); break;
     case 'leave': disconnect(); break;
   }

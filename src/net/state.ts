@@ -14,6 +14,10 @@ export const net = {
   applying: false,
   /** PVP 对战中(服务器:room.pvp 为真;客户端:收到 start 消息的 chapter<0 时设为真)。单机/合作联机恒为 false */
   pvp: false,
+  /** 客户端:自己的座位号（net/client.ts 收到 welcome 消息时写入）。放在这里而不是 net/client.ts 自己导出，
+   *  是因为 weapons/system.ts、game/pvpraycast.ts 这类模块已经被 net/client.ts 引用了，直接从 client.ts
+   *  导出会形成循环引用；-1 = 没有联机 / 还没收到座位号 */
+  mySlot: -1,
 };
 export const isClient = () => net.role === 'client';
 export const isServer = () => net.role === 'server';

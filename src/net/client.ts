@@ -115,7 +115,13 @@ export function send(m: C2S) {
   const s = JSON.stringify(m); netStats.bytesOut += s.length; netStats.msgsOut++; ws.send(s);
 }
 /** 大厅里改设置（英雄、章节、难度） */
-export const lobbySet = (o: { hero?: HeroId; chapter?: number; diff?: any; pvp?: boolean }) => send({ t: 'lobby', ...o });
+export const lobbySet = (o: { hero?: HeroId; chapter?: number; diff?: any; pvp?: boolean; slot?: number }) => send({ t: 'lobby', ...o });
+/** 大厅管理（v9.11）：把 from 座位的人挪到空位 to（自己挪自己 / 房主挪机器人，服务器校验） */
+export const lobbyMove = (from: number, to: number) => send({ t: 'lobbySlot', from, to });
+/** 大厅管理：房主在空位 slot 加一个机器人（占位，没有实际战斗 AI） */
+export const lobbyAddBot = (slot: number) => send({ t: 'lobbyAddBot', slot });
+/** 大厅管理：房主清空 slot（踢人或移除机器人） */
+export const lobbyKick = (slot: number) => send({ t: 'lobbyKick', slot });
 export const requestStart = () => send({ t: 'start' });
 export const isHost = () => !!nc.lobby?.players.find(p => p.slot === nc.slot)?.host;
 
@@ -124,7 +130,7 @@ function onMsg(m: S2C) {
     case 'welcome':
       if (chat.room !== m.lobby.room) { chatReset(); chat.room = m.lobby.room; }   // 换了房间：清掉上一个房间的聊天（断线重连回同一个房间就留着）
       nc.lastRoom = m.lobby.room;
-      nc.slot = m.slot; chat.mySlot = m.slot; nc.token = m.token; nc.lobby = m.lobby; nc.status = 'lobby';
+      nc.slot = m.slot; chat.mySlot = m.slot; net.mySlot = m.slot; nc.token = m.token; nc.lobby = m.lobby; nc.status = 'lobby';
       // 重连令牌存在这个标签页里（sessionStorage）：刷新页面能回到原来的座位；同一个浏览器开两个标签页是两个不同的玩家
       try { sessionStorage.setItem('pulse-net-token', JSON.stringify({ room: m.lobby.room, token: m.token })); } catch { /* 忽略 */ }
       changed(); break;
@@ -203,7 +209,7 @@ export function endNetGame() {
   netHooks.reportHit = null; netHooks.actorKey = null;
   dialogueNet.onSkip = null; cineNet.onSkipKey = null;
   enemyNet.pre = null; enemyNet.post = null;
-  net.role = 'off'; net.pvp = false; hits.length = 0; castQueue.length = 0;
+  net.role = 'off'; net.pvp = false; net.mySlot = -1; hits.length = 0; castQueue.length = 0;
   player.downed = false; player.spectating = false; document.body.classList.remove('downed', 'spectating');
   clearRemotes(); remoteRecs.clear(); mateRecs.clear(); enemyRecs.clear(); moverRecs.clear(); pvpScores.clear();
   selected.hero = saved.hero; selected.force = saved.force; selected.chapter = saved.chapter; campaign.difficulty = saved.diff;
